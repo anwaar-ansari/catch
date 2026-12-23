@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#FAF7F1</color>
+    <color name="paper_deep">#F2EDE3</color>
+    <color name="ink">#1F2922</color>
+    <color name="ink_soft">#46534A</color>
+    <color name="moss">#3F6149</color>
+    <color name="moss_dark">#2D4A37</color>
+    <color name="sage">#E9EDDF</color>
+    <color name="lime">#DCE8A8</color>
+    <color name="white">#FFFFFF</color>
+    <color name="ic_launcher_background">#3F6149</color>
+</resources>

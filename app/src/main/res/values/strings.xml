@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Catch</string>
+    <string name="widget_description">A quiet place to catch a thought.</string>
+    <string name="widget_title">Catch</string>
+    <string name="widget_prompt">What’s on your mind?</string>
+    <string name="widget_type">Type</string>
+    <string name="widget_talk">Talk</string>
+    <string name="widget_photo">Photo</string>
+</resources>

@@ -1,0 +1,471 @@
+package com.anwaa.catchapp.ui
+
+import android.content.Context
+import android.net.Uri
+import android.text.format.DateFormat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.anwaa.catchapp.data.AttachmentKind
+import com.anwaa.catchapp.data.CatchPrefs
+import com.anwaa.catchapp.data.CatchRepository
+import com.anwaa.catchapp.data.IncomingAttachment
+import com.anwaa.catchapp.data.NoteEntity
+import com.anwaa.catchapp.data.Recurrence
+import com.anwaa.catchapp.data.SearchResults
+import com.anwaa.catchapp.data.TaskEntity
+import com.anwaa.catchapp.data.TaskStatus
+import com.anwaa.catchapp.util.QuietHours
+import com.anwaa.catchapp.util.TimeUtils
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+data class CaptureDraft(
+    val body: String,
+    val source: String = "Catch",
+    val incomingAttachments: List<IncomingAttachment> = emptyList(),
+    val asTask: Boolean = false,
+    val dueAt: Long? = null,
+    val remindAt: Long? = null,
+    val recurrence: String = Recurrence.NONE,
+    val focusToday: Boolean = false,
+    val taskTitle: String? = null,
+)
+
+data class TodayUiState(
+    val focusTasks: List<TaskEntity> = emptyList(),
+    val dueToday: List<TaskEntity> = emptyList(),
+    val overdue: List<TaskEntity> = emptyList(),
+    val resurfacedNote: NoteEntity? = null,
+    val openTasks: List<TaskEntity> = emptyList(),
+    val isLoaded: Boolean = false,
+)
+
+data class TaskEditorRequest(
+    val task: TaskEntity? = null,
+    val noteId: Long? = null,
+    val defaultDueToday: Boolean = false,
+    val defaultFocusToday: Boolean = false,
+    val presetTitle: String = "",
+    val presetNotes: String = "",
+)
+
+data class PreferencesUiState(
+    val quietHoursEnabled: Boolean = true,
+    val quietStartMinute: Int = 22 * 60,
+    val quietEndMinute: Int = 7 * 60,
+    val lastBackupAt: Long = 0L,
+)
+
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+class CatchViewModel(
+    private val repository: CatchRepository,
+    private val prefs: CatchPrefs,
+    private val appContext: Context,
+) : ViewModel() {
+
+    val inbox: StateFlow<List<NoteEntity>> = repository.inbox
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allNotes: StateFlow<List<NoteEntity>> = repository.allNotes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allTasks: StateFlow<List<TaskEntity>> = repository.allTasks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allAttachments: StateFlow<List<com.anwaa.catchapp.data.AttachmentEntity>> = repository.allAttachments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val refreshTick = MutableStateFlow(0)
+
+    val todayState: StateFlow<TodayUiState> = combine(
+        repository.allTasks,
+        repository.inbox,
+        refreshTick,
+    ) { tasks, notes, _ ->
+        val zone = java.time.ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val todayKey = today.toString()
+        val startToday = TimeUtils.startOfDay(today, zone)
+        val startTomorrow = TimeUtils.startOfDay(today.plusDays(1), zone)
+        val open = tasks.filter { it.status == TaskStatus.OPEN }
+
+        val focus = open
+            .filter { it.focusDate == todayKey }
+            .sortedWith(compareBy<TaskEntity> { it.dueAt ?: Long.MAX_VALUE }.thenBy { it.createdAt })
+            .take(CatchRepository.MAX_FOCUS)
+
+        val overdue = open
+            .filter { it.focusDate != todayKey && it.dueAt != null && it.dueAt < startToday }
+            .sortedBy { it.dueAt }
+
+        val dueToday = open
+            .filter {
+                it.focusDate != todayKey &&
+                    it.dueAt != null &&
+                    it.dueAt >= startToday &&
+                    it.dueAt < startTomorrow
+            }
+            .sortedBy { it.dueAt }
+
+        val activeNotes = notes.filter { it.archivedAt == null }
+        val openNoteIds = open.mapNotNull { it.noteId }.toSet()
+        val olderNotes = activeNotes.filter { it.createdAt < startToday }
+        val candidatePool = olderNotes.filter { it.id !in openNoteIds }.ifEmpty { olderNotes }
+        val dismissed = prefs.dismissedResurfaceKey == todayKey
+        val resurfaced = if (!dismissed && candidatePool.isNotEmpty()) {
+            candidatePool[Math.floorMod(todayKey.hashCode(), candidatePool.size)]
+        } else {
+            null
+        }
+
+        TodayUiState(
+            focusTasks = focus,
+            dueToday = dueToday,
+            overdue = overdue,
+            resurfacedNote = resurfaced,
+            openTasks = open,
+            isLoaded = true,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState())
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    val searchResults: StateFlow<SearchResults> = _searchQuery
+        .debounce(180)
+        .flatMapLatest { query ->
+            if (query.isBlank()) flowOf(SearchResults(emptyList(), emptyList()))
+            else kotlinx.coroutines.flow.flow {
+                emit(runCatching { repository.search(query) }.getOrElse { SearchResults(emptyList(), emptyList()) })
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchResults(emptyList(), emptyList()))
+
+    private val _taskEditor = MutableStateFlow<TaskEditorRequest?>(null)
+    val taskEditor: StateFlow<TaskEditorRequest?> = _taskEditor.asStateFlow()
+
+    private val _prefsState = MutableStateFlow(loadPrefs())
+    val prefsState: StateFlow<PreferencesUiState> = _prefsState.asStateFlow()
+
+    private val _resumeTick = MutableStateFlow(0)
+    val resumeTick: StateFlow<Int> = _resumeTick.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: MutableSharedFlow<String> = _messages
+
+    fun use24Hour(): Boolean = DateFormat.is24HourFormat(appContext)
+
+    /** Preview exactly what the scheduler will do with a reminder inside quiet hours. */
+    fun quietAdjusted(millis: Long): Long = QuietHours.adjust(
+        remindAt = millis,
+        enabled = prefs.quietHoursEnabled,
+        startMinute = prefs.quietStartMinute,
+        endMinute = prefs.quietEndMinute,
+    )
+
+    fun noteFlow(noteId: Long) = repository.observeNote(noteId)
+    fun attachmentsFlow(noteId: Long) = repository.observeAttachments(noteId)
+    fun tasksForNoteFlow(noteId: Long) = repository.observeTasksForNote(noteId)
+    fun taskFlow(taskId: Long) = repository.observeTask(taskId)
+
+    fun refreshToday() {
+        refreshTick.update { it + 1 }
+    }
+
+    fun onAppResumed() {
+        refreshToday()
+        _prefsState.value = loadPrefs()
+        _resumeTick.update { it + 1 }
+    }
+
+    fun saveCapture(draft: CaptureDraft) {
+        viewModelScope.launch {
+            runCatching {
+                repository.captureNote(
+                    body = draft.body,
+                    source = draft.source,
+                    title = draft.taskTitle,
+                    incomingAttachments = draft.incomingAttachments,
+                    asTask = draft.asTask,
+                    dueAt = draft.dueAt,
+                    remindAt = draft.remindAt,
+                    recurrence = draft.recurrence,
+                    focusToday = draft.focusToday,
+                )
+            }.onSuccess {
+                _messages.tryEmit(if (draft.asTask) "Caught and added to tasks." else "Caught.")
+                refreshToday()
+            }.onFailure {
+                _messages.tryEmit("Couldn't save that. Try again.")
+            }
+        }
+    }
+
+    fun openNewTask(
+        noteId: Long? = null,
+        defaultDueToday: Boolean = false,
+        defaultFocusToday: Boolean = false,
+        presetTitle: String = "",
+        presetNotes: String = "",
+    ) {
+        _taskEditor.value = TaskEditorRequest(
+            task = null,
+            noteId = noteId,
+            defaultDueToday = defaultDueToday,
+            defaultFocusToday = defaultFocusToday,
+            presetTitle = presetTitle,
+            presetNotes = presetNotes,
+        )
+    }
+
+    fun openTaskEditor(taskId: Long) {
+        viewModelScope.launch {
+            val task = repository.getTask(taskId)
+            if (task == null) {
+                _messages.tryEmit("That task is no longer here.")
+            } else {
+                _taskEditor.value = TaskEditorRequest(task = task)
+            }
+        }
+    }
+
+    fun dismissTaskEditor() {
+        _taskEditor.value = null
+    }
+
+    fun saveTask(
+        request: TaskEditorRequest,
+        title: String,
+        notes: String,
+        dueAt: Long?,
+        remindAt: Long?,
+        recurrence: String,
+        focusToday: Boolean,
+    ) {
+        _taskEditor.value = null
+        viewModelScope.launch {
+            runCatching {
+                val existing = request.task
+                if (existing == null) {
+                    repository.addTask(
+                        noteId = request.noteId,
+                        title = title,
+                        notes = notes,
+                        dueAt = dueAt,
+                        remindAt = remindAt,
+                        recurrence = recurrence,
+                        focusToday = focusToday,
+                    )
+                } else {
+                    repository.updateTask(
+                        existing.copy(
+                            title = title,
+                            notes = notes,
+                            dueAt = dueAt,
+                            remindAt = remindAt,
+                            recurrence = recurrence,
+                        )
+                    )
+                    val alreadyFocused = existing.focusDate == TimeUtils.todayKey()
+                    if (focusToday && !alreadyFocused) {
+                        val added = repository.setFocusToday(existing.id, true)
+                        if (!added) _messages.tryEmit("Today already has three. Finish or swap one first.")
+                    } else if (!focusToday && alreadyFocused) {
+                        repository.setFocusToday(existing.id, false)
+                    }
+                }
+                refreshToday()
+            }.onSuccess {
+                _messages.tryEmit(if (request.task == null) "Task added." else "Task saved.")
+            }.onFailure {
+                _messages.tryEmit("Couldn't save the task. Try again.")
+            }
+        }
+    }
+
+    fun deleteTask(taskId: Long) {
+        _taskEditor.value = null
+        viewModelScope.launch {
+            runCatching { repository.deleteTask(taskId) }
+                .onSuccess {
+                    _messages.tryEmit("Task deleted.")
+                    refreshToday()
+                }
+        }
+    }
+
+    fun completeTask(taskId: Long) {
+        viewModelScope.launch {
+            runCatching { repository.completeTask(taskId) }
+                .onSuccess {
+                    _messages.tryEmit("Done. That counts.")
+                    refreshToday()
+                }
+        }
+    }
+
+    fun reopenTask(taskId: Long) {
+        viewModelScope.launch {
+            runCatching { repository.reopenTask(taskId) }
+                .onSuccess {
+                    _messages.tryEmit("Back on the list.")
+                    refreshToday()
+                }
+        }
+    }
+
+    fun setFocusToday(taskId: Long, focused: Boolean) {
+        viewModelScope.launch {
+            val changed = repository.setFocusToday(taskId, focused)
+            if (!changed) {
+                _messages.tryEmit("Three is the limit for today. Finish or unchoose one first.")
+            }
+            refreshToday()
+        }
+    }
+
+    fun updateNote(noteId: Long, title: String, body: String) {
+        viewModelScope.launch {
+            runCatching { repository.updateNote(noteId, title, body) }
+                .onSuccess {
+                    _messages.tryEmit("Note saved.")
+                    refreshToday()
+                }
+                .onFailure { _messages.tryEmit("Couldn't save the note. Try again.") }
+        }
+    }
+
+    fun archiveNote(noteId: Long) {
+        viewModelScope.launch {
+            runCatching { repository.archiveNote(noteId) }
+                .onSuccess {
+                    _messages.tryEmit("Archived. It's still searchable.")
+                    refreshToday()
+                }
+        }
+    }
+
+    fun unarchiveNote(noteId: Long) {
+        viewModelScope.launch {
+            runCatching { repository.unarchiveNote(noteId) }
+                .onSuccess {
+                    _messages.tryEmit("Back in your inbox.")
+                    refreshToday()
+                }
+        }
+    }
+
+    fun deleteNote(noteId: Long) {
+        viewModelScope.launch {
+            runCatching { repository.deleteNote(noteId) }
+                .onSuccess {
+                    _messages.tryEmit("Note deleted.")
+                    refreshToday()
+                }
+        }
+    }
+
+    fun setSearchQuery(value: String) {
+        _searchQuery.value = value
+    }
+
+    fun dismissResurface() {
+        prefs.dismissedResurfaceKey = TimeUtils.todayKey()
+        refreshToday()
+    }
+
+    fun loadExamples() {
+        viewModelScope.launch {
+            runCatching { repository.addExampleContent() }
+                .onSuccess {
+                    _messages.tryEmit("Example day added.")
+                    refreshToday()
+                }
+                .onFailure { _messages.tryEmit("Couldn't add the examples.") }
+        }
+    }
+
+    fun clearAllData() {
+        viewModelScope.launch {
+            runCatching { repository.clearAllData() }
+                .onSuccess {
+                    _messages.tryEmit("Everything cleared.")
+                    refreshToday()
+                }
+                .onFailure { _messages.tryEmit("Couldn't clear everything.") }
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { repository.exportBackup(uri) }
+                .onSuccess { count ->
+                    _messages.tryEmit("Backup saved · $count notes")
+                    _prefsState.value = loadPrefs()
+                }
+                .onFailure { _messages.tryEmit("Backup failed. Try another folder.") }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { repository.importBackup(uri) }
+                .onSuccess { count ->
+                    _messages.tryEmit("Backup restored · $count notes")
+                    refreshToday()
+                    _prefsState.value = loadPrefs()
+                }
+                .onFailure {
+                    _messages.tryEmit("That backup couldn't be restored.")
+                }
+        }
+    }
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        prefs.quietHoursEnabled = enabled
+        _prefsState.value = loadPrefs()
+        viewModelScope.launch { repository.reapplyQuietHours() }
+    }
+
+    fun setQuietStart(minuteOfDay: Int) {
+        prefs.quietStartMinute = minuteOfDay
+        _prefsState.value = loadPrefs()
+        viewModelScope.launch { repository.reapplyQuietHours() }
+    }
+
+    fun setQuietEnd(minuteOfDay: Int) {
+        prefs.quietEndMinute = minuteOfDay
+        _prefsState.value = loadPrefs()
+        viewModelScope.launch { repository.reapplyQuietHours() }
+    }
+
+    private fun loadPrefs(): PreferencesUiState = PreferencesUiState(
+        quietHoursEnabled = prefs.quietHoursEnabled,
+        quietStartMinute = prefs.quietStartMinute,
+        quietEndMinute = prefs.quietEndMinute,
+        lastBackupAt = prefs.lastBackupAt,
+    )
+
+    companion object {
+        fun factory(repository: CatchRepository, prefs: CatchPrefs, context: Context): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { CatchViewModel(repository, prefs, context.applicationContext) }
+            }
+    }
+}

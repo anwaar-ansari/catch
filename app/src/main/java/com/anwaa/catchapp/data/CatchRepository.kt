@@ -1,0 +1,500 @@
+package com.anwaa.catchapp.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import com.anwaa.catchapp.reminders.Notifications
+import com.anwaa.catchapp.reminders.ReminderScheduler
+import com.anwaa.catchapp.util.QuietHours
+import com.anwaa.catchapp.util.SearchQuery
+import com.anwaa.catchapp.util.TimeUtils
+import com.anwaa.catchapp.util.TitleUtils
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+class CatchRepository(
+    private val context: Context,
+    private val db: CatchDatabase,
+    val prefs: CatchPrefs,
+) {
+    private val noteDao = db.noteDao()
+    private val taskDao = db.taskDao()
+    private val attachmentDao = db.attachmentDao()
+
+    val inbox: Flow<List<NoteEntity>> = noteDao.observeInbox()
+    val allNotes: Flow<List<NoteEntity>> = noteDao.observeAll()
+    val allTasks: Flow<List<TaskEntity>> = taskDao.observeAll()
+    val openTasks: Flow<List<TaskEntity>> = taskDao.observeOpen()
+    val allAttachments: Flow<List<AttachmentEntity>> = attachmentDao.observeAll()
+
+    fun observeNote(id: Long): Flow<NoteEntity?> = noteDao.observeNote(id)
+    fun observeAttachments(noteId: Long): Flow<List<AttachmentEntity>> = attachmentDao.observeForNote(noteId)
+    fun observeTasksForNote(noteId: Long): Flow<List<TaskEntity>> = taskDao.observeForNote(noteId)
+    fun observeTask(id: Long): Flow<TaskEntity?> = taskDao.observeTask(id)
+
+    suspend fun getNote(id: Long): NoteEntity? = noteDao.getById(id)
+    suspend fun getTask(id: Long): TaskEntity? = taskDao.getById(id)
+    suspend fun getActiveNotes(): List<NoteEntity> = noteDao.getActive()
+
+    suspend fun captureNote(
+        body: String,
+        source: String = "Catch",
+        title: String? = null,
+        incomingAttachments: List<IncomingAttachment> = emptyList(),
+        asTask: Boolean = false,
+        dueAt: Long? = null,
+        remindAt: Long? = null,
+        recurrence: String = Recurrence.NONE,
+        focusToday: Boolean = false,
+    ): Long {
+        val stored = incomingAttachments.mapNotNull { AttachmentStore.copyFromUri(context, it) }
+        val trimmed = body.trim()
+        val fallback = when (stored.firstOrNull()?.kind) {
+            AttachmentKind.AUDIO -> "Voice note"
+            AttachmentKind.IMAGE -> "Photo"
+            else -> stored.firstOrNull()?.displayName ?: "Untitled note"
+        }
+        val finalTitle = title?.trim()?.takeIf { it.isNotBlank() }
+            ?: TitleUtils.deriveTitle(trimmed, fallback)
+        val now = System.currentTimeMillis()
+        val adjustedRemind = adjustReminder(remindAt, now)
+        var createdTask: TaskEntity? = null
+
+        val noteId = db.withTransaction {
+            val id = noteDao.insert(
+                NoteEntity(
+                    title = finalTitle,
+                    body = trimmed,
+                    source = source,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            )
+            stored.forEach { attachment ->
+                attachmentDao.insert(
+                    AttachmentEntity(
+                        noteId = id,
+                        kind = attachment.kind,
+                        displayName = attachment.displayName,
+                        mimeType = attachment.mimeType,
+                        localPath = attachment.localPath,
+                        sizeBytes = attachment.sizeBytes,
+                        createdAt = now,
+                    )
+                )
+            }
+            if (asTask) {
+                val taskTitle = if (trimmed.isNotBlank()) TitleUtils.deriveTitle(trimmed, finalTitle) else finalTitle
+                val focus = if (focusToday && taskDao.countFocus(TimeUtils.todayKey()) < MAX_FOCUS) {
+                    TimeUtils.todayKey()
+                } else {
+                    null
+                }
+                val task = TaskEntity(
+                    noteId = id,
+                    title = taskTitle,
+                    notes = if (taskTitle == trimmed) "" else trimmed,
+                    dueAt = dueAt,
+                    remindAt = adjustedRemind,
+                    recurrence = recurrence.takeIf { it in Recurrence.all } ?: Recurrence.NONE,
+                    focusDate = focus,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+                val taskId = taskDao.insert(task)
+                createdTask = task.copy(id = taskId)
+            }
+            id
+        }
+        createdTask?.let { syncReminder(it) }
+        return noteId
+    }
+
+    suspend fun updateNote(noteId: Long, title: String, body: String) {
+        val existing = noteDao.getById(noteId) ?: return
+        val cleanTitle = title.trim().takeIf { it.isNotBlank() }
+            ?: TitleUtils.deriveTitle(body, existing.title.ifBlank { "Untitled note" })
+        noteDao.update(
+            existing.copy(
+                title = cleanTitle,
+                body = body.trim(),
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun archiveNote(noteId: Long) {
+        noteDao.archive(noteId, System.currentTimeMillis())
+    }
+
+    suspend fun unarchiveNote(noteId: Long) {
+        noteDao.unarchive(noteId, System.currentTimeMillis())
+    }
+
+    suspend fun deleteNote(noteId: Long) {
+        val attachments = attachmentDao.getForNote(noteId)
+        db.withTransaction {
+            noteDao.delete(noteId)
+        }
+        attachments.forEach { AttachmentStore.delete(context, it.localPath) }
+    }
+
+    suspend fun addTask(
+        noteId: Long? = null,
+        title: String,
+        notes: String = "",
+        dueAt: Long? = null,
+        remindAt: Long? = null,
+        recurrence: String = Recurrence.NONE,
+        focusToday: Boolean = false,
+    ): Long {
+        val now = System.currentTimeMillis()
+        val adjustedRemind = adjustReminder(remindAt, now)
+        val cleanTitle = title.trim().ifBlank { "New task" }
+        val focus = if (focusToday && taskDao.countFocus(TimeUtils.todayKey()) < MAX_FOCUS) {
+            TimeUtils.todayKey()
+        } else {
+            null
+        }
+        val task = TaskEntity(
+            noteId = noteId,
+            title = cleanTitle,
+            notes = notes.trim(),
+            dueAt = dueAt,
+            remindAt = adjustedRemind,
+            recurrence = recurrence.takeIf { it in Recurrence.all } ?: Recurrence.NONE,
+            focusDate = focus,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val id = taskDao.insert(task)
+        syncReminder(task.copy(id = id))
+        return id
+    }
+
+    suspend fun updateTask(task: TaskEntity): TaskEntity {
+        val now = System.currentTimeMillis()
+        val adjusted = task.copy(
+            title = task.title.trim().ifBlank { "New task" },
+            notes = task.notes.trim(),
+            remindAt = adjustReminder(task.remindAt, now),
+            recurrence = task.recurrence.takeIf { it in Recurrence.all } ?: Recurrence.NONE,
+            updatedAt = now,
+        )
+        taskDao.update(adjusted)
+        syncReminder(adjusted)
+        return adjusted
+    }
+
+    suspend fun completeTask(taskId: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        if (task.status == TaskStatus.DONE) return
+        val now = System.currentTimeMillis()
+        var nextTask: TaskEntity? = null
+        db.withTransaction {
+            taskDao.update(
+                task.copy(
+                    status = TaskStatus.DONE,
+                    completedAt = now,
+                    updatedAt = now,
+                    focusDate = null,
+                )
+            )
+            if (task.recurrence != Recurrence.NONE) {
+                val (nextDue, nextRemindRaw) = TimeUtils.nextOccurrence(task)
+                if (nextDue != null || nextRemindRaw != null) {
+                    val nextRemind = adjustReminder(nextRemindRaw, now)
+                    val copy = task.copy(
+                        id = 0,
+                        status = TaskStatus.OPEN,
+                        dueAt = nextDue,
+                        remindAt = nextRemind,
+                        focusDate = null,
+                        createdAt = now,
+                        updatedAt = now,
+                        completedAt = null,
+                    )
+                    val newId = taskDao.insert(copy)
+                    nextTask = copy.copy(id = newId)
+                }
+            }
+        }
+        ReminderScheduler.cancel(context, taskId)
+        Notifications.cancel(context, taskId)
+        nextTask?.let { syncReminder(it) }
+    }
+
+    suspend fun reopenTask(taskId: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        val updated = task.copy(
+            status = TaskStatus.OPEN,
+            completedAt = null,
+            updatedAt = System.currentTimeMillis(),
+        )
+        taskDao.update(updated)
+        syncReminder(updated)
+    }
+
+    suspend fun deleteTask(taskId: Long) {
+        ReminderScheduler.cancel(context, taskId)
+        Notifications.cancel(context, taskId)
+        taskDao.delete(taskId)
+    }
+
+    suspend fun snoozeTask(taskId: Long, newRemindAt: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        val now = System.currentTimeMillis()
+        val updated = task.copy(
+            remindAt = adjustReminder(newRemindAt, now),
+            updatedAt = now,
+        )
+        taskDao.update(updated)
+        syncReminder(updated)
+    }
+
+    suspend fun moveTaskToTomorrow(taskId: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        val now = System.currentTimeMillis()
+        val tomorrow = LocalDate.now().plusDays(1)
+        val morning = TimeUtils.at(tomorrow, 9, 0)
+        val updated = task.copy(
+            dueAt = morning,
+            remindAt = adjustReminder(morning, now),
+            focusDate = null,
+            updatedAt = now,
+        )
+        taskDao.update(updated)
+        syncReminder(updated)
+    }
+
+    suspend fun markReminderFired(taskId: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        taskDao.update(task.copy(remindAt = null, updatedAt = System.currentTimeMillis()))
+    }
+
+    /** Returns false when today already has three chosen tasks. */
+    suspend fun setFocusToday(taskId: Long, focused: Boolean): Boolean {
+        val task = taskDao.getById(taskId) ?: return false
+        val today = TimeUtils.todayKey()
+        if (focused && task.focusDate != today) {
+            if (taskDao.countFocus(today) >= MAX_FOCUS) return false
+        }
+        taskDao.update(
+            task.copy(
+                focusDate = if (focused) today else null,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+        return true
+    }
+
+    suspend fun search(rawQuery: String): SearchResults {
+        val cleaned = rawQuery.trim()
+        if (cleaned.isBlank()) return SearchResults(emptyList(), emptyList())
+        val fts = SearchQuery.toFtsQuery(cleaned)
+        val notes = if (fts != null) runCatching { noteDao.search(fts) }.getOrDefault(emptyList()) else emptyList()
+        val like = SearchQuery.cleanLike(cleaned)
+        val tasks = if (like.isNotBlank()) taskDao.search(like) else emptyList()
+        return SearchResults(notes = notes, tasks = tasks)
+    }
+
+    suspend fun reapplyQuietHours() {
+        val now = System.currentTimeMillis()
+        taskDao.getOpenWithReminders().forEach { task ->
+            val at = task.remindAt ?: return@forEach
+            if (at <= now) return@forEach
+            val adjusted = adjustReminder(at, now) ?: return@forEach
+            if (adjusted != at) {
+                val updated = task.copy(remindAt = adjusted, updatedAt = now)
+                taskDao.update(updated)
+                syncReminder(updated)
+            }
+        }
+    }
+
+    suspend fun rescheduleAllReminders() {
+        val now = System.currentTimeMillis()
+        taskDao.getOpenWithReminders().forEach { task ->
+            if (task.remindAt != null && task.remindAt > now) {
+                ReminderScheduler.schedule(context, task)
+            } else {
+                ReminderScheduler.cancel(context, task.id)
+            }
+        }
+    }
+
+    suspend fun exportBackup(uri: Uri): Int {
+        val count = BackupManager.export(context, db, uri)
+        prefs.lastBackupAt = System.currentTimeMillis()
+        return count
+    }
+
+    suspend fun importBackup(uri: Uri): Int {
+        taskDao.getAll().forEach {
+            ReminderScheduler.cancel(context, it.id)
+            Notifications.cancel(context, it.id)
+        }
+        val count = BackupManager.import(context, db, prefs, uri)
+        rescheduleAllReminders()
+        return count
+    }
+
+    suspend fun clearAllData() {
+        val tasks = taskDao.getAll()
+        tasks.forEach {
+            ReminderScheduler.cancel(context, it.id)
+            Notifications.cancel(context, it.id)
+        }
+        AttachmentStore.dir(context).listFiles()?.forEach { it.delete() }
+        db.withTransaction {
+            attachmentDao.deleteAll()
+            taskDao.deleteAll()
+            noteDao.deleteAll()
+        }
+        prefs.dismissedResurfaceKey = null
+    }
+
+    suspend fun addExampleContent() {
+        val now = System.currentTimeMillis()
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val nextReminder = adjustReminder(TimeUtils.nextDefaultReminder(today, now), now)
+        val inTwoDaysNine = adjustReminder(TimeUtils.at(today.plusDays(2), 9, 0), now)
+        val yesterdayNine = TimeUtils.at(today.minusDays(1), 9, 0)
+        val todayKey = today.toString()
+
+        val createdTasks = mutableListOf<TaskEntity>()
+        db.withTransaction {
+            val dentistId = noteDao.insert(
+                NoteEntity(
+                    title = "Call the dentist about the filling",
+                    body = "They said to call back after 3pm. Ask about moving it to next week.",
+                    source = "WhatsApp",
+                    createdAt = now - 2 * 60 * 60_000L,
+                    updatedAt = now - 2 * 60 * 60_000L,
+                )
+            )
+            val portfolioId = noteDao.insert(
+                NoteEntity(
+                    title = "Idea for the portfolio",
+                    body = "A quiet case study: one project, three decisions, no hero image. Start with the before/after.",
+                    source = "Catch",
+                    createdAt = now - 26 * 60 * 60_000L,
+                    updatedAt = now - 26 * 60 * 60_000L,
+                )
+            )
+            val groceriesId = noteDao.insert(
+                NoteEntity(
+                    title = "Grocery list for the weekend",
+                    body = "Oats, dates, yoghurt, lemons, coffee.",
+                    source = "Voice",
+                    createdAt = now - 2 * 24 * 60 * 60_000L,
+                    updatedAt = now - 2 * 24 * 60 * 60_000L,
+                )
+            )
+            val samId = noteDao.insert(
+                NoteEntity(
+                    title = "Sam's message about the budget",
+                    body = "He needs the revised numbers before Thursday. I have the old sheet in Downloads.",
+                    source = "WhatsApp",
+                    createdAt = now - 3 * 24 * 60 * 60_000L,
+                    updatedAt = now - 3 * 24 * 60 * 60_000L,
+                )
+            )
+            val pensionId = noteDao.insert(
+                NoteEntity(
+                    title = "The pension letter",
+                    body = "It's the one with the blue logo. Just read the first page and note the deadline.",
+                    source = "Catch",
+                    createdAt = now - 4 * 24 * 60 * 60_000L,
+                    updatedAt = now - 4 * 24 * 60 * 60_000L,
+                )
+            )
+            // Referencing portfolioId keeps the example note list honest even though it has no task.
+            check(portfolioId > 0)
+
+            val items = listOf(
+                TaskEntity(
+                    noteId = dentistId,
+                    title = "Call the dentist",
+                    dueAt = TimeUtils.at(today, 18, 0, zone),
+                    recurrence = Recurrence.NONE,
+                    focusDate = todayKey,
+                    createdAt = now - 2 * 60 * 60_000L,
+                    updatedAt = now - 2 * 60 * 60_000L,
+                ),
+                TaskEntity(
+                    noteId = samId,
+                    title = "Send Sam the revised budget",
+                    dueAt = TimeUtils.at(today, 18, 0, zone),
+                    remindAt = nextReminder,
+                    recurrence = Recurrence.NONE,
+                    focusDate = todayKey,
+                    createdAt = now - 3 * 60 * 60_000L,
+                    updatedAt = now - 3 * 60 * 60_000L,
+                ),
+                TaskEntity(
+                    noteId = groceriesId,
+                    title = "Buy groceries",
+                    dueAt = TimeUtils.at(today, 18, 0, zone),
+                    recurrence = Recurrence.NONE,
+                    focusDate = todayKey,
+                    createdAt = now - 24 * 60 * 60_000L,
+                    updatedAt = now - 24 * 60 * 60_000L,
+                ),
+                TaskEntity(
+                    title = "Book a haircut",
+                    dueAt = yesterdayNine,
+                    recurrence = Recurrence.NONE,
+                    createdAt = now - 2 * 24 * 60 * 60_000L,
+                    updatedAt = now - 2 * 24 * 60 * 60_000L,
+                ),
+                TaskEntity(
+                    noteId = pensionId,
+                    title = "Read the pension letter",
+                    dueAt = inTwoDaysNine,
+                    remindAt = inTwoDaysNine,
+                    recurrence = Recurrence.NONE,
+                    createdAt = now - 4 * 24 * 60 * 60_000L,
+                    updatedAt = now - 4 * 24 * 60 * 60_000L,
+                ),
+            )
+            items.forEach { item ->
+                val id = taskDao.insert(item)
+                createdTasks += item.copy(id = id)
+            }
+        }
+        createdTasks.forEach { if (it.remindAt != null) syncReminder(it) }
+    }
+
+    private fun adjustReminder(remindAt: Long?, now: Long = System.currentTimeMillis()): Long? {
+        if (remindAt == null) return null
+        // A reminder in the past would fire immediately after editing; leave past times alone only when saving old data.
+        if (remindAt <= now) return remindAt
+        return QuietHours.adjust(
+            remindAt = remindAt,
+            enabled = prefs.quietHoursEnabled,
+            startMinute = prefs.quietStartMinute,
+            endMinute = prefs.quietEndMinute,
+        )
+    }
+
+    private fun syncReminder(task: TaskEntity) {
+        ReminderScheduler.cancel(context, task.id)
+        val remindAt = task.remindAt
+        if (task.status == TaskStatus.OPEN && remindAt != null && remindAt > System.currentTimeMillis()) {
+            ReminderScheduler.schedule(context, task)
+        }
+    }
+
+    companion object {
+        const val MAX_FOCUS = 3
+    }
+}
+
+data class SearchResults(
+    val notes: List<NoteEntity>,
+    val tasks: List<TaskEntity>,
+)

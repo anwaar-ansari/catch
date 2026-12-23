@@ -1,0 +1,104 @@
+# Catch — design notes
+
+Catch is a private, single-user notes + tasks app for an ADHD brain. The design goal is not "productivity". It is **lower activation energy**: one obvious next action per screen, no backlog shaming, no red alerts, and enough warmth that opening the app feels like picking up a quiet notebook.
+
+## Design references
+
+Studied through the **inspo** MCP (real production sites + autopsies):
+
+| Reference | What we took |
+|---|---|
+| **Mem** (`mem-ai`) | Warm off-white paper `#faf8f5`, near-black ink, generous negative space, calm large sans display. |
+| **Alma** (`alma-food`) | Deep moss/sage as the anchoring colour, soft rounded cards on cream, editorial serif display with clean grotesk body, "fits in your pocket" warmth. |
+| **flomo** (`flomoapp-com`) | The green "capture first, meaning later" clarity; one accent colour used purposefully. |
+| **Headspace** mobile capture | Soft rounded forms and a friendly, non-clinical tone. |
+
+Subframe MCP is configured at `https://mcp.subframe.com/mcp` and is awaiting OAuth sign-in via `/mcps`. Once connected it will be used for a second-pass page/component design review.
+
+## Visual direction
+
+**Working name:** Catch — *"Your thoughts, caught and brought back."*
+
+**Mood:** quiet paper notebook, morning light, moss green, a little editorial.
+
+**Colour tokens** (`ui/theme/Color.kt`)
+
+| Token | Hex | Use |
+|---|---|---|
+| Paper | `#FAF7F1` | App background |
+| PaperDeep | `#F2EDE3` | Inset fields, segmented tracks, quiet surfaces |
+| Card | `#FFFDF9` | Primary cards |
+| Ink | `#1F2922` | Primary text |
+| InkSoft | `#46534A` | Body copy |
+| Muted | `#7A857C` | Metadata, hints |
+| Moss | `#3F6149` | Primary action, active nav, checks |
+| MossDark | `#2D4A37` | Pressed / deep accent |
+| MossSoft | `#DCE7D9` | Selected nav pill, soft actions |
+| Sage | `#E9EDDF` | Quiet highlight cards, icon wells |
+| Lime | `#DCE8A8` | One warm "today" spark; never a background for long text |
+| Terracotta | `#BE6A45` | Voice tag only; warm, not alarming |
+| Line | `#E6DFD3` | Hairline borders |
+| Error | `#A14B3F` | Destructive confirmation only (no bright red anywhere) |
+
+No red is used for overdue tasks, counts, or reminders. Overdue work is "Still here" in sage.
+
+**Type**
+
+- Display / editorial headings: **Fraunces** (variable; `wght`, `opsz`, `SOFT`, `WONK`). Used for greetings, note titles, screen titles.
+- UI / body: **Manrope** (variable). Used for labels, body, buttons.
+- Scale lives in `ui/theme/Type.kt`: 46/38/32 serif display, 21–28 serif section, 16 body, 11–13 labels. Tight tracking on display, +0.4sp on small all-caps labels.
+- No all-caps paragraphs. Labels are short.
+
+**Shape & spacing**
+
+- Corner radii: cards 26–28dp, inputs 20–24dp, sheets 30dp top corners, pills 50%.
+- Screen gutter 22dp. Vertical rhythm 14–18dp. Cards have 16–18dp internal padding.
+- One strong action per sheet, always a moss pill, 54dp minimum height.
+- Bottom navigation: Today, Inbox, **[+ capture]**, Tasks, Search. The center button is the only raised, high-contrast control.
+
+**Motion**
+
+- Only functional motion: 180ms colour/scale on the check, a small chevron rotation on "Still here", default sheet slide. No bouncing, no confetti, no streak animation.
+- Reduced-motion-safe by default because nothing depends on motion to be understood.
+
+**Accessibility**
+
+- Minimum 48dp touch targets for checkboxes and icon buttons.
+- Checkboxes expose `Role.Checkbox` + "Done / Not done" state descriptions.
+- Bottom tabs expose tab semantics; capture button has a spoken label.
+- Dynamic type enabled; text wraps instead of clipping where possible.
+- Light theme only for now, high contrast (Ink on Paper ≈ 13:1).
+- No colour-only status; text and icons reinforce every state.
+
+## Voice
+
+Warm, plain, never patronising. No "squirrel", no "you failed", no "streak lost".
+
+Examples:
+
+- Empty Today: "Nothing to carry yet."
+- After a completion: "Done. That counts."
+- Overdue section: "2 things can wait a little longer."
+- Backlog: "No unread count. Nothing to clear."
+- Task editor: "Keep it small enough to start."
+- Settings: "If it ever starts to feel like another job, delete a feature."
+
+## Screen inventory
+
+1. **Today** — date + greeting, brain-dump entry, Today's three card, Also today, collapsible "Still here", resurfaced note, footer "That's enough for today."
+2. **Inbox** — all unarchived notes as calm cards with source tag, attachment indicator, date.
+3. **Tasks** — Open / Done segmented tabs; groups: Still here, Today, Upcoming, Anytime; add task FAB.
+4. **Search** — "Find it" with a pill search field, recent notes when empty, notes + tasks results.
+5. **Note detail** — source + date, serif title, body, playable audio / image previews, linked next steps, edit, archive/restore, delete with confirmation.
+6. **Capture sheet** — "What's on your mind?", text + voice typing + photo, Just a note / Note + task, When (Today/Tomorrow/No date), Remind me toggle.
+7. **Task editor sheet** — title, detail, when (No date / Today / Tomorrow / Pick date), reminder switch + quick times + custom time picker, repeat, pick for today, delete with confirmation.
+8. **Focus picker sheet** — pick up to three for today, "Three is enough for one day."
+9. **Settings** — notification + exact alarm permissions, quiet hours, ways to catch, backup export/restore, example day, clear everything, about.
+
+## What not to do
+
+- Do not add streak counters, scores, red badges, or "inbox zero" language.
+- Do not require tags, folders, projects, or titles at capture time.
+- Do not interrupt with upsells or marketing.
+- Do not auto-send, auto-share, or auto-create calendar events.
+- Do not claim to treat or diagnose ADHD.
