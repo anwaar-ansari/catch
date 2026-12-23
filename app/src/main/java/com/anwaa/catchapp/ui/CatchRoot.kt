@@ -28,6 +28,7 @@ import androidx.navigation.compose.rememberNavController
 import com.anwaa.catchapp.capture.CaptureModes
 import com.anwaa.catchapp.ui.components.CatchBottomBar
 import com.anwaa.catchapp.ui.screens.CaptureSheet
+import com.anwaa.catchapp.ui.screens.FocusTimerSheet
 import com.anwaa.catchapp.ui.screens.InboxScreen
 import com.anwaa.catchapp.ui.screens.NoteDetailScreen
 import com.anwaa.catchapp.ui.screens.SearchScreen
@@ -58,6 +59,7 @@ fun CatchRoot(
 
     var captureSheetMode by rememberSaveable { mutableStateOf<String?>(null) }
     val taskEditor by viewModel.taskEditor.collectAsStateWithLifecycle()
+    val focusTask by viewModel.focusTask.collectAsStateWithLifecycle()
     val aiState by viewModel.aiSettingsState.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
@@ -192,14 +194,36 @@ fun CatchRoot(
             request = request,
             is24Hour = is24Hour,
             onDismiss = { viewModel.dismissTaskEditor() },
-            onSave = { title, notes, dueAt, remindAt, recurrence, focusToday ->
-                viewModel.saveTask(request, title, notes, dueAt, remindAt, recurrence, focusToday)
+            onSave = { title, notes, dueAt, remindAt, recurrence, focusToday, waitingOn, waitingFor ->
+                viewModel.saveTask(
+                    request = request,
+                    title = title,
+                    notes = notes,
+                    dueAt = dueAt,
+                    remindAt = remindAt,
+                    recurrence = recurrence,
+                    focusToday = focusToday,
+                    waitingOn = waitingOn,
+                    waitingFor = waitingFor,
+                )
             },
             onDelete = { taskId -> viewModel.deleteTask(taskId) },
             quietAdjusted = { viewModel.quietAdjusted(it) },
             aiReady = aiState.isReady,
             onBreakDown = { title, notes, callback ->
                 viewModel.breakDownTask(title, notes, callback)
+            },
+            onStartFocus = { task -> viewModel.startFocusSession(task.id) },
+        )
+    }
+
+    focusTask?.let { task ->
+        FocusTimerSheet(
+            task = task,
+            onDismiss = { viewModel.dismissFocusSession() },
+            onMarkDone = {
+                viewModel.completeTask(task.id)
+                viewModel.dismissFocusSession()
             },
         )
     }

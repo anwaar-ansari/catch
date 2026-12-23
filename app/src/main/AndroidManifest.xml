@@ -80,6 +80,18 @@
                 android:resource="@xml/catch_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.TodayWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_today_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/catch_today_widget_info" />
+        </receiver>
+
         <service
             android:name=".widget.CatchTileService"
             android:exported="true"

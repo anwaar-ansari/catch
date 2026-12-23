@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Repeat
@@ -47,6 +48,14 @@ fun taskScheduleText(
     is24Hour: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
 ): String? {
+    if (task.waitingOn) {
+        val parts = mutableListOf<String>()
+        parts += if (task.waitingFor.isNotBlank()) "Waiting on ${task.waitingFor}" else "Waiting on someone"
+        (task.dueAt ?: task.remindAt)?.let { followUp ->
+            parts += "follow up ${TimeUtils.formatDayLabel(followUp, zone).lowercase()}"
+        }
+        return parts.joinToString(" · ")
+    }
     if (task.remindAt != null) return TimeUtils.scheduleLabel(task.remindAt, is24Hour, zone)
     if (task.dueAt != null) return TimeUtils.formatDayLabel(task.dueAt, zone)
     if (task.recurrence != Recurrence.NONE) return Recurrence.label(task.recurrence)
@@ -99,10 +108,10 @@ fun TaskRow(
             if (!done && meta != null) {
                 Spacer(Modifier.size(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (task.remindAt != null) {
-                        Icon(Icons.Rounded.Alarm, contentDescription = null, tint = Muted, modifier = Modifier.size(13.dp))
-                    } else if (task.recurrence != Recurrence.NONE) {
-                        Icon(Icons.Rounded.Repeat, contentDescription = null, tint = Muted, modifier = Modifier.size(13.dp))
+                    when {
+                        task.waitingOn -> Icon(Icons.Rounded.HourglassEmpty, contentDescription = null, tint = Muted, modifier = Modifier.size(13.dp))
+                        task.remindAt != null -> Icon(Icons.Rounded.Alarm, contentDescription = null, tint = Muted, modifier = Modifier.size(13.dp))
+                        task.recurrence != Recurrence.NONE -> Icon(Icons.Rounded.Repeat, contentDescription = null, tint = Muted, modifier = Modifier.size(13.dp))
                     }
                     Text(
                         text = meta,

@@ -72,6 +72,10 @@ data class TaskEntity(
     val status: String = TaskStatus.OPEN,
     /** Local date (yyyy-MM-dd) this task was picked for the daily three. */
     val focusDate: String? = null,
+    /** True for a follow-up item: waiting on someone or something, not doing it yourself. */
+    val waitingOn: Boolean = false,
+    /** Who or what is being waited on, e.g. "Sam" or "the landlord". */
+    val waitingFor: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,

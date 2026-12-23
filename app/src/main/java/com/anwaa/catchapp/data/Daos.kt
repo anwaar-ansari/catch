@@ -110,6 +110,16 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM tasks WHERE status = 'OPEN' AND focusDate = :date")
     suspend fun countFocus(date: String): Int
 
+    @Query(
+        """
+        SELECT * FROM tasks
+        WHERE status = 'OPEN' AND waitingOn = 0 AND focusDate = :date
+        ORDER BY CASE WHEN dueAt IS NULL THEN 1 ELSE 0 END, dueAt ASC, createdAt ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getFocusTasks(date: String, limit: Int): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE instr(lower(title), lower(:query)) > 0 ORDER BY createdAt DESC LIMIT 40")
     suspend fun search(query: String): List<TaskEntity>
 

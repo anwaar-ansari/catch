@@ -16,7 +16,7 @@ import java.util.zip.ZipOutputStream
 
 @Serializable
 data class BackupFile(
-    val version: Int = 2,
+    val version: Int = 3,
     val exportedAt: Long = System.currentTimeMillis(),
     val notes: List<NoteEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
@@ -94,7 +94,7 @@ object BackupManager {
         } ?: error("Could not open the backup.")
 
         val parsed = backup ?: error("That file is not a Catch backup.")
-        require(parsed.version in 1..2) { "This backup was made by a newer version of Catch." }
+        require(parsed.version in 1..3) { "This backup was made by a newer version of Catch." }
 
         val validNotes = parsed.notes.map { note ->
             if (note.aiStatus !in setOf(AiStatus.NONE, AiStatus.DONE, AiStatus.FAILED)) {

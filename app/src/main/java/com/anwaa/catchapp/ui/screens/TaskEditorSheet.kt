@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -64,6 +66,7 @@ import com.anwaa.catchapp.ui.components.PrimaryButton
 import com.anwaa.catchapp.ui.theme.Error
 import com.anwaa.catchapp.ui.theme.Ink
 import com.anwaa.catchapp.ui.theme.InkSoft
+import com.anwaa.catchapp.ui.theme.LimeSoft
 import com.anwaa.catchapp.ui.theme.Line
 import com.anwaa.catchapp.ui.theme.LineStrong
 import com.anwaa.catchapp.ui.theme.Moss
@@ -87,11 +90,21 @@ fun TaskEditorSheet(
     request: TaskEditorRequest,
     is24Hour: Boolean,
     onDismiss: () -> Unit,
-    onSave: (title: String, notes: String, dueAt: Long?, remindAt: Long?, recurrence: String, focusToday: Boolean) -> Unit,
+    onSave: (
+        title: String,
+        notes: String,
+        dueAt: Long?,
+        remindAt: Long?,
+        recurrence: String,
+        focusToday: Boolean,
+        waitingOn: Boolean,
+        waitingFor: String,
+    ) -> Unit,
     onDelete: (Long) -> Unit,
     quietAdjusted: (Long) -> Long = { it },
     aiReady: Boolean = false,
     onBreakDown: (String, String, (List<String>?) -> Unit) -> Unit = { _, _, callback -> callback(null) },
+    onStartFocus: ((TaskEntity) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -147,6 +160,8 @@ fun TaskEditorSheet(
     var focusToday by rememberSaveable {
         mutableStateOf(request.defaultFocusToday || existing?.focusDate == TimeUtils.todayKey())
     }
+    var waitingOn by rememberSaveable { mutableStateOf(existing?.waitingOn ?: false) }
+    var waitingFor by rememberSaveable { mutableStateOf(existing?.waitingFor ?: "") }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
@@ -245,47 +260,141 @@ fun TaskEditorSheet(
                 colors = catchFieldColors(),
             )
 
-            if (aiReady) {
+            if ((existing != null && existing.status == "OPEN" && onStartFocus != null) || aiReady) {
                 Spacer(Modifier.height(8.dp))
-                Surface(
-                    onClick = {
-                        if (!isBreakingDown && title.isNotBlank()) {
-                            isBreakingDown = true
-                            onBreakDown(title, notes) { steps ->
-                                isBreakingDown = false
-                                if (!steps.isNullOrEmpty()) {
-                                    val block = "Small steps:\n" + steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n")
-                                    notes = if (notes.isBlank()) block else notes.trimEnd() + "\n\n" + block
-                                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!waitingOn && existing != null && existing.status == "OPEN" && onStartFocus != null) {
+                        Surface(
+                            onClick = { onStartFocus(existing) },
+                            shape = RoundedCornerShape(50),
+                            color = Moss,
+                            contentColor = White,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp), tint = White)
+                                Text(
+                                    text = "Start for 5 minutes",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = White,
+                                )
                             }
                         }
-                    },
-                    enabled = title.isNotBlank() && !isBreakingDown,
-                    shape = RoundedCornerShape(50),
-                    color = Sage,
-                    contentColor = Moss,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        if (isBreakingDown) {
-                            CircularProgressIndicator(modifier = Modifier.size(15.dp), color = Moss, strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = Moss)
+                    }
+                    if (aiReady) {
+                        Surface(
+                            onClick = {
+                                if (!isBreakingDown && title.isNotBlank()) {
+                                    isBreakingDown = true
+                                    onBreakDown(title, notes) { steps ->
+                                        isBreakingDown = false
+                                        if (!steps.isNullOrEmpty()) {
+                                            val block = "Small steps:\n" + steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n")
+                                            notes = if (notes.isBlank()) block else notes.trimEnd() + "\n\n" + block
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = title.isNotBlank() && !isBreakingDown,
+                            shape = RoundedCornerShape(50),
+                            color = Sage,
+                            contentColor = Moss,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                if (isBreakingDown) {
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), color = Moss, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = Moss)
+                                }
+                                Text(
+                                    text = if (isBreakingDown) "Breaking it down…" else "Break it down into tiny steps",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Moss,
+                                )
+                            }
                         }
-                        Text(
-                            text = if (isBreakingDown) "Breaking it down…" else "Break it down into tiny steps",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Moss,
-                        )
                     }
                 }
             }
 
             Spacer(Modifier.height(18.dp))
-            FieldLabel("WHEN")
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = if (waitingOn) LimeSoft.copy(alpha = 0.55f) else Paper,
+                border = BorderStroke(1.dp, Line),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Waiting on someone?",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Ink,
+                            )
+                            Text(
+                                text = if (waitingOn) {
+                                    "It lives under Waiting on, not Today’s three."
+                                } else {
+                                    "For things you’re waiting on from someone else."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                            )
+                        }
+                        Switch(
+                            checked = waitingOn,
+                            onCheckedChange = { checked ->
+                                waitingOn = checked
+                                if (checked) focusToday = false
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = White,
+                                checkedTrackColor = Moss,
+                                uncheckedThumbColor = White,
+                                uncheckedTrackColor = LineStrong,
+                                uncheckedBorderColor = LineStrong,
+                            ),
+                        )
+                    }
+                    AnimatedVisibility(visible = waitingOn) {
+                        Column {
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = waitingFor,
+                                onValueChange = { waitingFor = it.take(80) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Who or what? (optional)") },
+                                placeholder = { Text("Sam · budget numbers") },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+                                shape = RoundedCornerShape(20.dp),
+                                colors = catchFieldColors(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "The date below becomes your follow-up date. A reminder will nudge you to check in.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSoft,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            FieldLabel(if (waitingOn) "FOLLOW UP" else "WHEN")
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillChip("No date", dateChoice == DateChoice.NONE, { chooseDate(DateChoice.NONE) })
@@ -315,15 +424,20 @@ fun TaskEditorSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Remind me",
+                                text = if (waitingOn) "Remind me to follow up" else "Remind me",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (dateChoice == DateChoice.NONE) Muted else Ink,
                             )
                             Text(
                                 text = when {
-                                    dateChoice == DateChoice.NONE -> "Pick a day first"
-                                    !reminderOn -> "No nudge. It will just sit on its day."
-                                    else -> "Nudge me ${previewDay}at ${TimeUtils.formatMinuteOfDay(TimeUtils.localTime(previewRemindAt ?: 0L, zone).let { it.hour * 60 + it.minute }, is24Hour)}"
+                                    dateChoice == DateChoice.NONE ->
+                                        if (waitingOn) "Pick a follow-up day first" else "Pick a day first"
+                                    !reminderOn ->
+                                        if (waitingOn) "No nudge. It will just sit in Waiting on." else "No nudge. It will just sit on its day."
+                                    else -> {
+                                        val verb = if (waitingOn) "Check in" else "Nudge me"
+                                        "$verb ${previewDay}at ${TimeUtils.formatMinuteOfDay(TimeUtils.localTime(previewRemindAt ?: 0L, zone).let { it.hour * 60 + it.minute }, is24Hour)}"
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Muted,
@@ -396,36 +510,38 @@ fun TaskEditorSheet(
                 PillChip("Weekly", recurrence == Recurrence.WEEKLY, { recurrence = Recurrence.WEEKLY })
             }
 
-            Spacer(Modifier.height(16.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = Paper,
-                border = BorderStroke(1.dp, Line),
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (!waitingOn) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = Paper,
+                    border = BorderStroke(1.dp, Line),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Pick for today", style = MaterialTheme.typography.titleSmall, color = Ink)
-                        Text(
-                            text = if (focusToday) "One of today’s three." else "Keep it out of today’s three.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Pick for today", style = MaterialTheme.typography.titleSmall, color = Ink)
+                            Text(
+                                text = if (focusToday) "One of today’s three." else "Keep it out of today’s three.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                            )
+                        }
+                        Switch(
+                            checked = focusToday,
+                            onCheckedChange = { focusToday = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = White,
+                                checkedTrackColor = Moss,
+                                uncheckedThumbColor = White,
+                                uncheckedTrackColor = LineStrong,
+                                uncheckedBorderColor = LineStrong,
+                            ),
                         )
                     }
-                    Switch(
-                        checked = focusToday,
-                        onCheckedChange = { focusToday = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = White,
-                            checkedTrackColor = Moss,
-                            uncheckedThumbColor = White,
-                            uncheckedTrackColor = LineStrong,
-                            uncheckedBorderColor = LineStrong,
-                        ),
-                    )
                 }
             }
 
@@ -440,7 +556,16 @@ fun TaskEditorSheet(
                         null
                     }
                     val dueAt = if (date != null) TimeUtils.at(date, 9, 0, zone) else null
-                    onSave(title.trim(), notes.trim(), dueAt, remindAt, recurrence, focusToday)
+                    onSave(
+                        title.trim(),
+                        notes.trim(),
+                        dueAt,
+                        remindAt,
+                        recurrence,
+                        focusToday && !waitingOn,
+                        waitingOn,
+                        waitingFor.trim(),
+                    )
                 },
                 enabled = title.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),

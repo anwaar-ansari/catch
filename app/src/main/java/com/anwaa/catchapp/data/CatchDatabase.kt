@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TaskEntity::class,
         AttachmentEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class CatchDatabase : RoomDatabase() {
@@ -34,9 +34,16 @@ abstract class CatchDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN waitingOn INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN waitingFor TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun open(context: Context): CatchDatabase =
             Room.databaseBuilder(context.applicationContext, CatchDatabase::class.java, "catch.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

@@ -7,8 +7,15 @@ import com.anwaa.catchapp.data.CatchDatabase
 import com.anwaa.catchapp.data.CatchPrefs
 import com.anwaa.catchapp.data.CatchRepository
 import com.anwaa.catchapp.reminders.Notifications
+import com.anwaa.catchapp.widget.TodayWidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 class CatchApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     lateinit var database: CatchDatabase
         private set
     lateinit var prefs: CatchPrefs
@@ -29,6 +36,11 @@ class CatchApp : Application() {
         aiClient = AiClient()
         repository = CatchRepository(this, database, prefs, aiSettings, aiClient)
         Notifications.createChannels(this)
+        appScope.launch {
+            repository.allTasks
+                .distinctUntilChanged()
+                .collect { TodayWidgetUpdater.updateAll(applicationContext) }
+        }
     }
 
     companion object {

@@ -45,6 +45,8 @@ class CatchRepository(
     suspend fun getNote(id: Long): NoteEntity? = noteDao.getById(id)
     suspend fun getTask(id: Long): TaskEntity? = taskDao.getById(id)
     suspend fun getActiveNotes(): List<NoteEntity> = noteDao.getActive()
+    suspend fun getTodayFocusTasks(limit: Int = CatchRepository.MAX_FOCUS): List<TaskEntity> =
+        taskDao.getFocusTasks(TimeUtils.todayKey(), limit)
 
     suspend fun captureNote(
         body: String,
@@ -163,11 +165,13 @@ class CatchRepository(
         remindAt: Long? = null,
         recurrence: String = Recurrence.NONE,
         focusToday: Boolean = false,
+        waitingOn: Boolean = false,
+        waitingFor: String = "",
     ): Long {
         val now = System.currentTimeMillis()
         val adjustedRemind = adjustReminder(remindAt, now)
         val cleanTitle = title.trim().ifBlank { "New task" }
-        val focus = if (focusToday && taskDao.countFocus(TimeUtils.todayKey()) < MAX_FOCUS) {
+        val focus = if (!waitingOn && focusToday && taskDao.countFocus(TimeUtils.todayKey()) < MAX_FOCUS) {
             TimeUtils.todayKey()
         } else {
             null
@@ -180,6 +184,8 @@ class CatchRepository(
             remindAt = adjustedRemind,
             recurrence = recurrence.takeIf { it in Recurrence.all } ?: Recurrence.NONE,
             focusDate = focus,
+            waitingOn = waitingOn,
+            waitingFor = if (waitingOn) waitingFor.trim().take(80) else "",
             createdAt = now,
             updatedAt = now,
         )
@@ -195,6 +201,8 @@ class CatchRepository(
             notes = task.notes.trim(),
             remindAt = adjustReminder(task.remindAt, now),
             recurrence = task.recurrence.takeIf { it in Recurrence.all } ?: Recurrence.NONE,
+            focusDate = if (task.waitingOn) null else task.focusDate,
+            waitingFor = if (task.waitingOn) task.waitingFor.trim().take(80) else "",
             updatedAt = now,
         )
         taskDao.update(adjusted)
@@ -291,6 +299,7 @@ class CatchRepository(
     /** Returns false when today already has three chosen tasks. */
     suspend fun setFocusToday(taskId: Long, focused: Boolean): Boolean {
         val task = taskDao.getById(taskId) ?: return false
+        if (task.waitingOn) return false
         val today = TimeUtils.todayKey()
         if (focused && task.focusDate != today) {
             if (taskDao.countFocus(today) >= MAX_FOCUS) return false

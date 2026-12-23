@@ -75,18 +75,23 @@ fun TasksScreen(
     val today = LocalDate.now()
     val startToday = TimeUtils.startOfDay(today)
     val startTomorrow = TimeUtils.startOfDay(today.plusDays(1))
+    val regular = open.filter { !it.waitingOn }
+    val waiting = remember(open) {
+        open.filter { it.waitingOn }
+            .sortedWith(compareBy<TaskEntity> { it.dueAt ?: Long.MAX_VALUE }.thenBy { it.createdAt })
+    }
 
-    val overdue = remember(open, startToday) {
-        open.filter { it.dueAt != null && it.dueAt < startToday }.sortedBy { it.dueAt }
+    val overdue = remember(regular, startToday) {
+        regular.filter { it.dueAt != null && it.dueAt < startToday }.sortedBy { it.dueAt }
     }
-    val dueToday = remember(open, startToday, startTomorrow) {
-        open.filter { it.dueAt != null && it.dueAt >= startToday && it.dueAt < startTomorrow }.sortedBy { it.dueAt }
+    val dueToday = remember(regular, startToday, startTomorrow) {
+        regular.filter { it.dueAt != null && it.dueAt >= startToday && it.dueAt < startTomorrow }.sortedBy { it.dueAt }
     }
-    val upcoming = remember(open, startTomorrow) {
-        open.filter { it.dueAt != null && it.dueAt >= startTomorrow }.sortedBy { it.dueAt }
+    val upcoming = remember(regular, startTomorrow) {
+        regular.filter { it.dueAt != null && it.dueAt >= startTomorrow }.sortedBy { it.dueAt }
     }
-    val anytime = remember(open) {
-        open.filter { it.dueAt == null }.sortedByDescending { it.createdAt }
+    val anytime = remember(regular) {
+        regular.filter { it.dueAt == null }.sortedByDescending { it.createdAt }
     }
 
     LazyColumn(
@@ -187,6 +192,25 @@ fun TasksScreen(
                             is24Hour = is24Hour,
                             onToggle = { viewModel.completeTask(it) },
                             onClick = onOpenTask,
+                        )
+                    }
+                }
+                if (waiting.isNotEmpty()) {
+                    item(key = "waiting_header") { SectionHeader("WAITING ON") }
+                    item(key = "waiting") {
+                        TaskGroupCard(
+                            tasks = waiting,
+                            is24Hour = is24Hour,
+                            onToggle = { viewModel.completeTask(it) },
+                            onClick = onOpenTask,
+                        )
+                    }
+                    item(key = "waiting_hint") {
+                        Text(
+                            text = "These move at someone else’s pace. Check them when the follow-up comes, or tap the circle when it’s handled.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
                 }

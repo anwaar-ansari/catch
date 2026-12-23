@@ -7,4 +7,11 @@
     <string name="widget_type">Type</string>
     <string name="widget_talk">Talk</string>
     <string name="widget_photo">Photo</string>
+    <string name="widget_today_name">Catch · Today’s three</string>
+    <string name="widget_today_description">Your three chosen tasks for today, with one-tap check-off.</string>
+    <string name="widget_today_title">Today’s three</string>
+    <string name="widget_today_open">Open</string>
+    <string name="widget_today_empty_title">Nothing picked for today.</string>
+    <string name="widget_today_empty_body">Tap to choose up to three in Catch.</string>
+    <string name="widget_today_complete">Mark done</string>
 </resources>

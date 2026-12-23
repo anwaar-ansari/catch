@@ -121,7 +121,7 @@ class CatchViewModel(
         val open = tasks.filter { it.status == TaskStatus.OPEN }
 
         val focus = open
-            .filter { it.focusDate == todayKey }
+            .filter { it.focusDate == todayKey && !it.waitingOn }
             .sortedWith(compareBy<TaskEntity> { it.dueAt ?: Long.MAX_VALUE }.thenBy { it.createdAt })
             .take(CatchRepository.MAX_FOCUS)
 
@@ -154,7 +154,7 @@ class CatchViewModel(
             dueToday = dueToday,
             overdue = overdue,
             resurfacedNote = resurfaced,
-            openTasks = open,
+            openTasks = open.filter { !it.waitingOn },
             isLoaded = true,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState())
@@ -174,6 +174,9 @@ class CatchViewModel(
 
     private val _taskEditor = MutableStateFlow<TaskEditorRequest?>(null)
     val taskEditor: StateFlow<TaskEditorRequest?> = _taskEditor.asStateFlow()
+
+    private val _focusTask = MutableStateFlow<TaskEntity?>(null)
+    val focusTask: StateFlow<TaskEntity?> = _focusTask.asStateFlow()
 
     private val _prefsState = MutableStateFlow(loadPrefs())
     val prefsState: StateFlow<PreferencesUiState> = _prefsState.asStateFlow()
@@ -267,6 +270,25 @@ class CatchViewModel(
         _taskEditor.value = null
     }
 
+    fun startFocusSession(taskId: Long) {
+        viewModelScope.launch {
+            val task = repository.getTask(taskId)
+            when {
+                task == null -> _messages.tryEmit("That task is no longer here.")
+                task.status == TaskStatus.DONE -> _messages.tryEmit("That one is already done.")
+                task.waitingOn -> _messages.tryEmit("Waiting items are for following up, not starting.")
+                else -> {
+                    _taskEditor.value = null
+                    _focusTask.value = task
+                }
+            }
+        }
+    }
+
+    fun dismissFocusSession() {
+        _focusTask.value = null
+    }
+
     fun saveTask(
         request: TaskEditorRequest,
         title: String,
@@ -275,6 +297,8 @@ class CatchViewModel(
         remindAt: Long?,
         recurrence: String,
         focusToday: Boolean,
+        waitingOn: Boolean = false,
+        waitingFor: String = "",
     ) {
         _taskEditor.value = null
         viewModelScope.launch {
@@ -288,7 +312,9 @@ class CatchViewModel(
                         dueAt = dueAt,
                         remindAt = remindAt,
                         recurrence = recurrence,
-                        focusToday = focusToday,
+                        focusToday = focusToday && !waitingOn,
+                        waitingOn = waitingOn,
+                        waitingFor = waitingFor,
                     )
                 } else {
                     repository.updateTask(
@@ -298,10 +324,14 @@ class CatchViewModel(
                             dueAt = dueAt,
                             remindAt = remindAt,
                             recurrence = recurrence,
+                            waitingOn = waitingOn,
+                            waitingFor = if (waitingOn) waitingFor else "",
                         )
                     )
                     val alreadyFocused = existing.focusDate == TimeUtils.todayKey()
-                    if (focusToday && !alreadyFocused) {
+                    if (waitingOn) {
+                        if (alreadyFocused) repository.setFocusToday(existing.id, false)
+                    } else if (focusToday && !alreadyFocused) {
                         val added = repository.setFocusToday(existing.id, true)
                         if (!added) _messages.tryEmit("Today already has three. Finish or swap one first.")
                     } else if (!focusToday && alreadyFocused) {
@@ -310,7 +340,14 @@ class CatchViewModel(
                 }
                 refreshToday()
             }.onSuccess {
-                _messages.tryEmit(if (request.task == null) "Task added." else "Task saved.")
+                _messages.tryEmit(
+                    when {
+                        request.task == null && waitingOn -> "Waiting item added."
+                        request.task == null -> "Task added."
+                        waitingOn -> "Saved. It’s in Waiting on now."
+                        else -> "Task saved."
+                    }
+                )
             }.onFailure {
                 _messages.tryEmit("Couldn't save the task. Try again.")
             }
