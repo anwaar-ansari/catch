@@ -16,15 +16,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -67,6 +71,7 @@ import com.anwaa.catchapp.ui.theme.MossSoft
 import com.anwaa.catchapp.ui.theme.Muted
 import com.anwaa.catchapp.ui.theme.Paper
 import com.anwaa.catchapp.ui.theme.PaperDeep
+import com.anwaa.catchapp.ui.theme.Sage
 import com.anwaa.catchapp.ui.theme.White
 import com.anwaa.catchapp.util.TimeUtils
 import java.time.Instant
@@ -85,6 +90,8 @@ fun TaskEditorSheet(
     onSave: (title: String, notes: String, dueAt: Long?, remindAt: Long?, recurrence: String, focusToday: Boolean) -> Unit,
     onDelete: (Long) -> Unit,
     quietAdjusted: (Long) -> Long = { it },
+    aiReady: Boolean = false,
+    onBreakDown: (String, String, (List<String>?) -> Unit) -> Unit = { _, _, callback -> callback(null) },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -143,6 +150,7 @@ fun TaskEditorSheet(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var isBreakingDown by remember { mutableStateOf(false) }
 
     fun selectedDate(): LocalDate? = when (dateChoice) {
         DateChoice.NONE -> null
@@ -231,11 +239,50 @@ fun TaskEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("A little detail (optional)") },
                 minLines = 2,
-                maxLines = 4,
+                maxLines = 8,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
                 shape = RoundedCornerShape(20.dp),
                 colors = catchFieldColors(),
             )
+
+            if (aiReady) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    onClick = {
+                        if (!isBreakingDown && title.isNotBlank()) {
+                            isBreakingDown = true
+                            onBreakDown(title, notes) { steps ->
+                                isBreakingDown = false
+                                if (!steps.isNullOrEmpty()) {
+                                    val block = "Small steps:\n" + steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n")
+                                    notes = if (notes.isBlank()) block else notes.trimEnd() + "\n\n" + block
+                                }
+                            }
+                        }
+                    },
+                    enabled = title.isNotBlank() && !isBreakingDown,
+                    shape = RoundedCornerShape(50),
+                    color = Sage,
+                    contentColor = Moss,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        if (isBreakingDown) {
+                            CircularProgressIndicator(modifier = Modifier.size(15.dp), color = Moss, strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = Moss)
+                        }
+                        Text(
+                            text = if (isBreakingDown) "Breaking it down…" else "Break it down into tiny steps",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Moss,
+                        )
+                    }
+                }
+            }
 
             Spacer(Modifier.height(18.dp))
             FieldLabel("WHEN")

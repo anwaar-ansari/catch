@@ -16,7 +16,7 @@ import java.util.zip.ZipOutputStream
 
 @Serializable
 data class BackupFile(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long = System.currentTimeMillis(),
     val notes: List<NoteEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
@@ -94,9 +94,16 @@ object BackupManager {
         } ?: error("Could not open the backup.")
 
         val parsed = backup ?: error("That file is not a Catch backup.")
-        require(parsed.version in 1..1) { "This backup was made by a newer version of Catch." }
+        require(parsed.version in 1..2) { "This backup was made by a newer version of Catch." }
 
-        val noteIds = parsed.notes.map { it.id }.toSet()
+        val validNotes = parsed.notes.map { note ->
+            if (note.aiStatus !in setOf(AiStatus.NONE, AiStatus.DONE, AiStatus.FAILED)) {
+                note.copy(aiStatus = AiStatus.NONE, aiError = null)
+            } else {
+                note
+            }
+        }
+        val noteIds = validNotes.map { it.id }.toSet()
         val validTasks = parsed.tasks.map { task ->
             if (task.noteId != null && task.noteId !in noteIds) task.copy(noteId = null) else task
         }.map { task ->
@@ -121,12 +128,12 @@ object BackupManager {
             db.attachmentDao().deleteAll()
             db.taskDao().deleteAll()
             db.noteDao().deleteAll()
-            if (parsed.notes.isNotEmpty()) db.noteDao().insertAll(parsed.notes)
+            if (validNotes.isNotEmpty()) db.noteDao().insertAll(validNotes)
             if (validTasks.isNotEmpty()) db.taskDao().insertAll(validTasks)
             if (validAttachments.isNotEmpty()) db.attachmentDao().insertAll(validAttachments)
         }
         prefs.lastBackupAt = System.currentTimeMillis()
-        parsed.notes.size
+        validNotes.size
     }
 
     private fun readLimited(input: ZipInputStream, limit: Int): ByteArray? {

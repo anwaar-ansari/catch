@@ -3,6 +3,12 @@ package com.anwaa.catchapp.data
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.anwaa.catchapp.ai.AiClient
+import com.anwaa.catchapp.ai.AiConfig
+import com.anwaa.catchapp.ai.AiException
+import com.anwaa.catchapp.ai.AiSettingsStore
+import com.anwaa.catchapp.ai.AiTaskCandidate
+import com.anwaa.catchapp.ai.AiWorkScheduler
 import com.anwaa.catchapp.reminders.Notifications
 import com.anwaa.catchapp.reminders.ReminderScheduler
 import com.anwaa.catchapp.util.QuietHours
@@ -18,6 +24,8 @@ class CatchRepository(
     private val context: Context,
     private val db: CatchDatabase,
     val prefs: CatchPrefs,
+    private val aiSettings: AiSettingsStore,
+    private val aiClient: AiClient,
 ) {
     private val noteDao = db.noteDao()
     private val taskDao = db.taskDao()
@@ -60,6 +68,9 @@ class CatchRepository(
             ?: TitleUtils.deriveTitle(trimmed, fallback)
         val now = System.currentTimeMillis()
         val adjustedRemind = adjustReminder(remindAt, now)
+        val aiConfig = aiSettings.load()
+        val autoAi = aiConfig.isUsable && aiConfig.autoProcess &&
+            (trimmed.isNotBlank() || stored.any { it.kind == AttachmentKind.AUDIO })
         var createdTask: TaskEntity? = null
 
         val noteId = db.withTransaction {
@@ -70,6 +81,7 @@ class CatchRepository(
                     source = source,
                     createdAt = now,
                     updatedAt = now,
+                    aiStatus = if (autoAi) AiStatus.PENDING else AiStatus.NONE,
                 )
             )
             stored.forEach { attachment ->
@@ -109,6 +121,7 @@ class CatchRepository(
             id
         }
         createdTask?.let { syncReminder(it) }
+        if (autoAi) AiWorkScheduler.enqueue(context, noteId)
         return noteId
     }
 
@@ -134,6 +147,7 @@ class CatchRepository(
     }
 
     suspend fun deleteNote(noteId: Long) {
+        AiWorkScheduler.cancel(context, noteId)
         val attachments = attachmentDao.getForNote(noteId)
         db.withTransaction {
             noteDao.delete(noteId)
@@ -294,10 +308,160 @@ class CatchRepository(
         val cleaned = rawQuery.trim()
         if (cleaned.isBlank()) return SearchResults(emptyList(), emptyList())
         val fts = SearchQuery.toFtsQuery(cleaned)
-        val notes = if (fts != null) runCatching { noteDao.search(fts) }.getOrDefault(emptyList()) else emptyList()
+        val ftsNotes = if (fts != null) runCatching { noteDao.search(fts) }.getOrDefault(emptyList()) else emptyList()
         val like = SearchQuery.cleanLike(cleaned)
+        val derivedNotes = if (like.isNotBlank()) {
+            runCatching { noteDao.searchDerived(like) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val notes = (ftsNotes + derivedNotes).distinctBy { it.id }.sortedByDescending { it.createdAt }
         val tasks = if (like.isNotBlank()) taskDao.search(like) else emptyList()
         return SearchResults(notes = notes, tasks = tasks)
+    }
+
+    suspend fun queueAiProcessing(noteId: Long): Boolean {
+        val config = aiSettings.load()
+        if (!config.isUsable) return false
+        if (noteDao.getById(noteId) == null) return false
+        noteDao.updateAiStatus(noteId, AiStatus.PENDING, null, System.currentTimeMillis())
+        AiWorkScheduler.enqueue(context, noteId, replace = true)
+        return true
+    }
+
+    /**
+     * Runs one note through transcription (when audio is present), tidy-up, and
+     * explicit-commitment extraction. Raw text and audio are never overwritten.
+     */
+    suspend fun processNote(noteId: Long) {
+        val config = aiSettings.load()
+        val note = noteDao.getById(noteId) ?: return
+        if (!config.isUsable) {
+            noteDao.updateAiStatus(
+                noteId,
+                if (note.aiStatus == AiStatus.PENDING) AiStatus.NONE else AiStatus.FAILED,
+                "Add an assistant key in Settings first.",
+                System.currentTimeMillis(),
+            )
+            return
+        }
+        noteDao.updateAiStatus(noteId, AiStatus.PROCESSING, null, System.currentTimeMillis())
+        try {
+            val audioAttachments = attachmentDao.getForNote(noteId).filter { it.kind == AttachmentKind.AUDIO }
+            var transcript = note.transcript?.takeIf { it.isNotBlank() }
+            if (transcript == null && audioAttachments.isNotEmpty()) {
+                if (config.canTranscribe) {
+                    val pieces = mutableListOf<String>()
+                    for (attachment in audioAttachments) {
+                        val file = AttachmentStore.file(context, attachment.localPath)
+                        if (!file.exists()) continue
+                        val text = aiClient.transcribe(
+                            config = config,
+                            file = file,
+                            mimeType = attachment.mimeType.ifBlank { "audio/mpeg" },
+                            displayName = attachment.displayName,
+                        )
+                        if (text.isNotBlank()) pieces += text
+                    }
+                    if (pieces.isNotEmpty()) transcript = pieces.joinToString("\n\n")
+                } else if (note.body.isBlank()) {
+                    throw AiException("Add a transcription model in Settings to read voice notes.")
+                }
+            }
+
+            if (note.body.isBlank() && transcript.isNullOrBlank()) {
+                throw AiException("There's no text to tidy yet. Add a few words or a voice note first.")
+            }
+
+            val analysis = aiClient.analyze(
+                config = config,
+                text = note.body,
+                transcript = transcript,
+                source = note.source,
+            )
+            val now = System.currentTimeMillis()
+            val latest = noteDao.getById(noteId) ?: note
+            val newTitle = analysis.title.ifBlank { latest.title }
+            val newGist = analysis.gist.ifBlank { null }
+            val labels = analysis.labels.joinToString(", ")
+            val existingTitles = taskDao.getForNote(noteId)
+                .map { it.title.trim().lowercase() }
+                .toMutableSet()
+            val createdTasks = mutableListOf<TaskEntity>()
+
+            db.withTransaction {
+                noteDao.update(
+                    latest.copy(
+                        title = newTitle,
+                        transcript = transcript ?: latest.transcript,
+                        gist = newGist,
+                        labels = labels,
+                        aiStatus = AiStatus.DONE,
+                        aiError = null,
+                        aiUpdatedAt = now,
+                        updatedAt = now,
+                    )
+                )
+                for (candidate in analysis.tasks) {
+                    if (!candidate.explicit || candidate.confidence < AI_TASK_CONFIDENCE) continue
+                    val title = candidate.title.trim().take(90)
+                    if (title.isBlank()) continue
+                    if (!existingTitles.add(title.lowercase())) continue
+                    val (dueAt, remindAt) = resolveAiTaskTimes(candidate, now)
+                    val task = TaskEntity(
+                        noteId = noteId,
+                        title = title,
+                        notes = "Added by the assistant from this note.",
+                        dueAt = dueAt,
+                        remindAt = remindAt,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                    val id = taskDao.insert(task)
+                    createdTasks += task.copy(id = id)
+                }
+            }
+            createdTasks.forEach { syncReminder(it) }
+        } catch (e: Exception) {
+            noteDao.updateAiStatus(
+                noteId,
+                AiStatus.FAILED,
+                friendlyAiError(e),
+                System.currentTimeMillis(),
+            )
+        }
+    }
+
+    suspend fun breakDownTask(title: String, notes: String): List<String> {
+        val config = aiSettings.load()
+        if (!config.isUsable) throw AiException("Add an assistant key in Settings first.")
+        return aiClient.breakDown(config, title, notes)
+    }
+
+    private fun resolveAiTaskTimes(candidate: AiTaskCandidate, now: Long): Pair<Long?, Long?> {
+        val zone = ZoneId.systemDefault()
+        val parsedDate = candidate.dueDate?.let { runCatching { LocalDate.parse(it.trim()) }.getOrNull() }
+        val parsedTime = candidate.time?.let { runCatching { LocalTime.parse(it.trim()) }.getOrNull() }
+        if (parsedDate == null) {
+            if (!candidate.remind) return null to null
+            val next = TimeUtils.nextDefaultReminder(LocalDate.now(zone), now, zone)
+            return next to adjustReminder(next, now)
+        }
+        val dueAt = TimeUtils.at(parsedDate, 9, 0, zone)
+        if (!candidate.remind) return dueAt to null
+        val time = parsedTime ?: LocalTime.of(9, 0)
+        var candidateMillis = parsedDate.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        var date: LocalDate = parsedDate
+        while (candidateMillis <= now) {
+            date = date.plusDays(1)
+            candidateMillis = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+        }
+        return dueAt to adjustReminder(candidateMillis, now)
+    }
+
+    private fun friendlyAiError(error: Throwable): String = when (error) {
+        is AiException -> error.userMessage
+        else -> "The assistant couldn't finish this note. Try again."
     }
 
     suspend fun reapplyQuietHours() {
@@ -332,6 +496,7 @@ class CatchRepository(
     }
 
     suspend fun importBackup(uri: Uri): Int {
+        AiWorkScheduler.cancelAll(context)
         taskDao.getAll().forEach {
             ReminderScheduler.cancel(context, it.id)
             Notifications.cancel(context, it.id)
@@ -342,6 +507,7 @@ class CatchRepository(
     }
 
     suspend fun clearAllData() {
+        AiWorkScheduler.cancelAll(context)
         val tasks = taskDao.getAll()
         tasks.forEach {
             ReminderScheduler.cancel(context, it.id)
@@ -491,6 +657,7 @@ class CatchRepository(
 
     companion object {
         const val MAX_FOCUS = 3
+        const val AI_TASK_CONFIDENCE = 0.7
     }
 }
 

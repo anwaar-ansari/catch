@@ -95,6 +95,19 @@ Examples:
 8. **Focus picker sheet** — pick up to three for today, "Three is enough for one day."
 9. **Settings** — notification + exact alarm permissions, quiet hours, ways to catch, backup export/restore, example day, clear everything, about.
 
+## Assistant phase (v0.2)
+
+The assistant follows the same rules rather than introducing a new visual language:
+
+- **Settings → Smart assistant** is a quiet sage-tinted card: moss switches, standard outlined fields, a single moss "Save assistant" pill. The API key field uses password masking and says "Saved — leave blank to keep" once a key exists. No "AI magic" gradients or chat bubbles.
+- **Note detail** shows assistant output as a soft sage "In a line" card with serif gist + lime label tags, then the user's own raw text in plain ink. The raw capture always comes from the user; the assistant layer is visibly supplemental.
+- **Working state** is a quiet lime card with a small spinner and "You can leave this screen. It keeps going." No blocking dialogs.
+- **Error state** is warm terracotta, not red: "Couldn't tidy this one." plus the reason and one "Try again" pill.
+- **Offer state** for notes not yet tidied is a dotted/quiet card: "Let the assistant tidy this note" with one "Tidy with AI" action and a plain explanation of what will happen.
+- **Break it down** in the task editor is a small sage pill that fills the detail field with a "Small steps:" numbered list. The user can edit every line, and the sheet grows up to 8 lines instead of hiding steps behind a scroll.
+
+Privacy is part of the visual language too: the Settings card explains exactly what leaves the phone, the note footer changes to "The assistant only sees notes you send it", and assistant settings are explicitly outside backups.
+
 ## What not to do
 
 - Do not add streak counters, scores, red badges, or "inbox zero" language.

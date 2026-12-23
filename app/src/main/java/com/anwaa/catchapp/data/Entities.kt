@@ -19,7 +19,24 @@ data class NoteEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val archivedAt: Long? = null,
+    /** Raw transcript for voice notes. Kept separate from the user's own text. */
+    val transcript: String? = null,
+    /** A short assistant-written gist. */
+    val gist: String? = null,
+    /** Comma-separated, assistant-suggested labels. Optional and editable later. */
+    val labels: String = "",
+    val aiStatus: String = AiStatus.NONE,
+    val aiError: String? = null,
+    val aiUpdatedAt: Long? = null,
 )
+
+object AiStatus {
+    const val NONE = "NONE"
+    const val PENDING = "PENDING"
+    const val PROCESSING = "PROCESSING"
+    const val DONE = "DONE"
+    const val FAILED = "FAILED"
+}
 
 @Fts4(contentEntity = NoteEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
 @Entity(tableName = "notes_fts")

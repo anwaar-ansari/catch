@@ -29,7 +29,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             CatchTheme {
                 val viewModel: CatchViewModel = viewModel(
-                    factory = CatchViewModel.factory(app.repository, app.prefs, app.applicationContext),
+                    factory = CatchViewModel.factory(
+                        app.repository,
+                        app.prefs,
+                        app.aiSettings,
+                        app.applicationContext,
+                    ),
                 )
                 val captureMode by pendingCapture.collectAsStateWithLifecycle()
                 val openTaskId by pendingOpenTask.collectAsStateWithLifecycle()

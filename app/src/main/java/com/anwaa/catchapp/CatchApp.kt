@@ -1,6 +1,8 @@
 package com.anwaa.catchapp
 
 import android.app.Application
+import com.anwaa.catchapp.ai.AiClient
+import com.anwaa.catchapp.ai.AiSettingsStore
 import com.anwaa.catchapp.data.CatchDatabase
 import com.anwaa.catchapp.data.CatchPrefs
 import com.anwaa.catchapp.data.CatchRepository
@@ -11,6 +13,10 @@ class CatchApp : Application() {
         private set
     lateinit var prefs: CatchPrefs
         private set
+    lateinit var aiSettings: AiSettingsStore
+        private set
+    lateinit var aiClient: AiClient
+        private set
     lateinit var repository: CatchRepository
         private set
 
@@ -19,7 +25,9 @@ class CatchApp : Application() {
         instance = this
         database = CatchDatabase.open(this)
         prefs = CatchPrefs(this)
-        repository = CatchRepository(this, database, prefs)
+        aiSettings = AiSettingsStore(this)
+        aiClient = AiClient()
+        repository = CatchRepository(this, database, prefs, aiSettings, aiClient)
         Notifications.createChannels(this)
     }
 

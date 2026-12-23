@@ -8,6 +8,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.anwaa.catchapp.ai.AiConfig
+import com.anwaa.catchapp.ai.AiException
+import com.anwaa.catchapp.ai.AiSettingsStore
 import com.anwaa.catchapp.data.AttachmentKind
 import com.anwaa.catchapp.data.CatchPrefs
 import com.anwaa.catchapp.data.CatchRepository
@@ -72,10 +75,22 @@ data class PreferencesUiState(
     val lastBackupAt: Long = 0L,
 )
 
+data class AiSettingsUiState(
+    val enabled: Boolean = false,
+    val autoProcess: Boolean = true,
+    val baseUrl: String = AiConfig.DEFAULT_BASE_URL,
+    val chatModel: String = AiConfig.DEFAULT_CHAT_MODEL,
+    val transcriptionModel: String = AiConfig.DEFAULT_TRANSCRIBE_MODEL,
+    val hasKey: Boolean = false,
+) {
+    val isReady: Boolean get() = enabled && hasKey
+}
+
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class CatchViewModel(
     private val repository: CatchRepository,
     private val prefs: CatchPrefs,
+    private val aiSettings: AiSettingsStore,
     private val appContext: Context,
 ) : ViewModel() {
 
@@ -162,6 +177,9 @@ class CatchViewModel(
 
     private val _prefsState = MutableStateFlow(loadPrefs())
     val prefsState: StateFlow<PreferencesUiState> = _prefsState.asStateFlow()
+
+    private val _aiSettingsState = MutableStateFlow(loadAiSettings())
+    val aiSettingsState: StateFlow<AiSettingsUiState> = _aiSettingsState.asStateFlow()
 
     private val _resumeTick = MutableStateFlow(0)
     val resumeTick: StateFlow<Int> = _resumeTick.asStateFlow()
@@ -455,6 +473,82 @@ class CatchViewModel(
         viewModelScope.launch { repository.reapplyQuietHours() }
     }
 
+    fun saveAiSettings(
+        enabled: Boolean,
+        autoProcess: Boolean,
+        baseUrl: String,
+        chatModel: String,
+        transcriptionModel: String,
+        apiKeyInput: String?,
+    ) {
+        val cleanedBaseUrl = AiConfig.normalizeBaseUrl(baseUrl)
+        val validUrl = cleanedBaseUrl.startsWith("http://") || cleanedBaseUrl.startsWith("https://")
+        if (!validUrl) {
+            _messages.tryEmit("That base URL doesn't look right.")
+            return
+        }
+        aiSettings.save(
+            enabled = enabled,
+            autoProcess = autoProcess,
+            baseUrl = cleanedBaseUrl,
+            chatModel = chatModel,
+            transcriptionModel = transcriptionModel,
+            newApiKey = apiKeyInput?.takeIf { it.isNotBlank() },
+        )
+        val saved = aiSettings.load()
+        _aiSettingsState.value = loadAiSettings()
+        _messages.tryEmit(
+            when {
+                enabled && !saved.hasKey -> "Saved. Add an API key to turn the assistant on."
+                enabled -> "Assistant is on. New captures can be tidied automatically."
+                else -> "Assistant is off."
+            }
+        )
+        refreshToday()
+    }
+
+    fun clearAiKey() {
+        aiSettings.clearKey()
+        _aiSettingsState.value = loadAiSettings()
+        _messages.tryEmit("Assistant key removed. Local notes and reminders still work.")
+    }
+
+    fun queueAiProcessing(noteId: Long) {
+        viewModelScope.launch {
+            if (repository.queueAiProcessing(noteId)) {
+                _messages.tryEmit("Assistant is reading this note…")
+                refreshToday()
+            } else {
+                _messages.tryEmit("Add an assistant key in Settings first.")
+            }
+        }
+    }
+
+    fun breakDownTask(
+        title: String,
+        notes: String,
+        onResult: (List<String>?) -> Unit,
+    ) {
+        if (title.isBlank()) {
+            _messages.tryEmit("Give the task a name first.")
+            onResult(null)
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.breakDownTask(title, notes) }
+                .onSuccess { onResult(it) }
+                .onFailure { error ->
+                    _messages.tryEmit(
+                        when (error) {
+                            is AiException -> error.userMessage
+                            else -> "The assistant couldn't break that down. Try again."
+                        }
+                    )
+                    onResult(null)
+                }
+        }
+    }
+
     private fun loadPrefs(): PreferencesUiState = PreferencesUiState(
         quietHoursEnabled = prefs.quietHoursEnabled,
         quietStartMinute = prefs.quietStartMinute,
@@ -462,10 +556,27 @@ class CatchViewModel(
         lastBackupAt = prefs.lastBackupAt,
     )
 
+    private fun loadAiSettings(): AiSettingsUiState {
+        val config = aiSettings.load()
+        return AiSettingsUiState(
+            enabled = config.enabled,
+            autoProcess = config.autoProcess,
+            baseUrl = config.baseUrl,
+            chatModel = config.chatModel,
+            transcriptionModel = config.transcriptionModel,
+            hasKey = config.hasKey,
+        )
+    }
+
     companion object {
-        fun factory(repository: CatchRepository, prefs: CatchPrefs, context: Context): ViewModelProvider.Factory =
+        fun factory(
+            repository: CatchRepository,
+            prefs: CatchPrefs,
+            aiSettings: AiSettingsStore,
+            context: Context,
+        ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { CatchViewModel(repository, prefs, context.applicationContext) }
+                initializer { CatchViewModel(repository, prefs, aiSettings, context.applicationContext) }
             }
     }
 }

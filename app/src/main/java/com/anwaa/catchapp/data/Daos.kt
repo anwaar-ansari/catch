@@ -38,6 +38,22 @@ interface NoteDao {
     )
     suspend fun search(query: String): List<NoteEntity>
 
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE instr(lower(COALESCE(transcript, '')), lower(:query)) > 0
+           OR instr(lower(COALESCE(gist, '')), lower(:query)) > 0
+           OR instr(lower(labels), lower(:query)) > 0
+           OR instr(lower(title), lower(:query)) > 0
+        ORDER BY createdAt DESC
+        LIMIT 60
+        """
+    )
+    suspend fun searchDerived(query: String): List<NoteEntity>
+
+    @Query("UPDATE notes SET aiStatus = :status, aiError = :error, aiUpdatedAt = :timestamp WHERE id = :id")
+    suspend fun updateAiStatus(id: Long, status: String, error: String?, timestamp: Long)
+
     @Insert
     suspend fun insert(note: NoteEntity): Long
 
@@ -75,6 +91,9 @@ interface TaskDao {
 
     @Query("SELECT * FROM tasks WHERE noteId = :noteId ORDER BY createdAt DESC")
     fun observeForNote(noteId: Long): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks WHERE noteId = :noteId ORDER BY createdAt DESC")
+    suspend fun getForNote(noteId: Long): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE id = :id")
     fun observeTask(id: Long): Flow<TaskEntity?>

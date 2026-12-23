@@ -58,6 +58,7 @@ fun CatchRoot(
 
     var captureSheetMode by rememberSaveable { mutableStateOf<String?>(null) }
     val taskEditor by viewModel.taskEditor.collectAsStateWithLifecycle()
+    val aiState by viewModel.aiSettingsState.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
         viewModel.onAppResumed()
@@ -196,6 +197,10 @@ fun CatchRoot(
             },
             onDelete = { taskId -> viewModel.deleteTask(taskId) },
             quietAdjusted = { viewModel.quietAdjusted(it) },
+            aiReady = aiState.isReady,
+            onBreakDown = { title, notes, callback ->
+                viewModel.breakDownTask(title, notes, callback)
+            },
         )
     }
 }

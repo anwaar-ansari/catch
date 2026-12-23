@@ -145,6 +145,11 @@ fun NoteCard(
                     if (note.archivedAt != null) {
                         SourceTag(text = "Archived", tone = TagTone.Paper)
                     }
+                    if (note.aiStatus == com.anwaa.catchapp.data.AiStatus.PENDING ||
+                        note.aiStatus == com.anwaa.catchapp.data.AiStatus.PROCESSING
+                    ) {
+                        SourceTag(text = "Tidying…", tone = TagTone.Lime)
+                    }
                     if (attachments.isNotEmpty()) {
                         val kind = attachments.first().kind
                         Surface(color = PaperDeep, shape = RoundedCornerShape(50)) {
@@ -188,10 +193,13 @@ fun NoteCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (note.body.isNotBlank() && !note.body.trim().equals(note.title.trim(), ignoreCase = true)) {
+            val previewText = note.gist?.takeIf { it.isNotBlank() }
+                ?: note.body.takeIf { it.isNotBlank() }
+                ?: note.transcript.orEmpty()
+            if (previewText.isNotBlank() && !previewText.trim().equals(note.title.trim(), ignoreCase = true)) {
                 Spacer(Modifier.size(7.dp))
                 Text(
-                    text = note.body.replace(Regex("\\s+"), " ").trim(),
+                    text = previewText.replace(Regex("\\s+"), " ").trim(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkSoft,
                     maxLines = if (compact) 1 else 2,

@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Schedule
@@ -37,6 +39,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -45,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,6 +87,7 @@ import com.anwaa.catchapp.ui.theme.Muted
 import com.anwaa.catchapp.ui.theme.Paper
 import com.anwaa.catchapp.ui.theme.PaperDeep
 import com.anwaa.catchapp.ui.theme.Sage
+import com.anwaa.catchapp.ui.theme.Terracotta
 import com.anwaa.catchapp.ui.theme.White
 import com.anwaa.catchapp.util.TimeUtils
 import java.time.LocalDate
@@ -94,6 +101,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
     val prefs by viewModel.prefsState.collectAsStateWithLifecycle()
+    val aiState by viewModel.aiSettingsState.collectAsStateWithLifecycle()
     val resumeTick by viewModel.resumeTick.collectAsStateWithLifecycle()
     val notificationsOn = remember(resumeTick) { Notifications.hasPermission(context) }
     val exactAlarmsOn = remember(resumeTick) {
@@ -109,6 +117,21 @@ fun SettingsScreen(
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingImportName by rememberSaveable { mutableStateOf("") }
+
+    var aiEnabled by rememberSaveable { mutableStateOf(aiState.enabled) }
+    var aiAuto by rememberSaveable { mutableStateOf(aiState.autoProcess) }
+    var aiBaseUrl by rememberSaveable { mutableStateOf(aiState.baseUrl) }
+    var aiChatModel by rememberSaveable { mutableStateOf(aiState.chatModel) }
+    var aiTranscribeModel by rememberSaveable { mutableStateOf(aiState.transcriptionModel) }
+    var aiKeyInput by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(aiState) {
+        aiEnabled = aiState.enabled
+        aiAuto = aiState.autoProcess
+        aiBaseUrl = aiState.baseUrl
+        aiChatModel = aiState.chatModel
+        aiTranscribeModel = aiState.transcriptionModel
+        aiKeyInput = ""
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
@@ -198,6 +221,168 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.displaySmall,
                 color = Ink,
                 fontFamily = CatchSerif,
+            )
+        }
+
+        item(key = "ai_header") { SectionHeader("SMART ASSISTANT", modifier = Modifier.padding(top = 4.dp)) }
+        item(key = "ai_card") {
+            CatchCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                color = Sage.copy(alpha = 0.42f),
+                borderColor = Line.copy(alpha = 0.7f),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Moss, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Use the assistant", style = MaterialTheme.typography.titleMedium, color = Ink)
+                            Text(
+                                text = when {
+                                    aiState.hasKey && aiEnabled -> "On. Key saved on this phone."
+                                    aiState.hasKey -> "Off. Your key is still saved."
+                                    else -> "Off. Add a key below to turn it on."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSoft,
+                            )
+                        }
+                        Switch(
+                            checked = aiEnabled,
+                            onCheckedChange = { aiEnabled = it },
+                            colors = catchSwitchColors(),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Tidy new captures", style = MaterialTheme.typography.titleSmall, color = Ink)
+                            Text(
+                                text = "Transcribe voice notes and pull out what matters, in the background.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSoft,
+                            )
+                        }
+                        Switch(
+                            checked = aiAuto,
+                            onCheckedChange = { aiAuto = it },
+                            enabled = aiEnabled,
+                            colors = catchSwitchColors(),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = aiKeyInput,
+                        onValueChange = { aiKeyInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("API key") },
+                        placeholder = {
+                            Text(if (aiState.hasKey) "Saved — leave blank to keep" else "sk-…")
+                        },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                    OutlinedTextField(
+                        value = aiBaseUrl,
+                        onValueChange = { aiBaseUrl = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Base URL") },
+                        supportingText = { Text("OpenAI-compatible. Usually ends in /v1.") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = Ink),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                    OutlinedTextField(
+                        value = aiChatModel,
+                        onValueChange = { aiChatModel = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Tidy-up model") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                    OutlinedTextField(
+                        value = aiTranscribeModel,
+                        onValueChange = { aiTranscribeModel = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Transcription model") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                    Text(
+                        text = "Only notes you send to the assistant leave this phone, straight to the provider you configure. There is no Catch server.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft,
+                    )
+                    if (aiEnabled && !aiState.hasKey && aiKeyInput.isBlank()) {
+                        Text(
+                            text = "Add an API key, then save to turn the assistant on.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Terracotta,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PrimaryButton(
+                            text = "Save assistant",
+                            onClick = {
+                                viewModel.saveAiSettings(
+                                    enabled = aiEnabled,
+                                    autoProcess = aiAuto,
+                                    baseUrl = aiBaseUrl,
+                                    chatModel = aiChatModel,
+                                    transcriptionModel = aiTranscribeModel,
+                                    apiKeyInput = aiKeyInput.takeIf { it.isNotBlank() },
+                                )
+                                aiKeyInput = ""
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (aiState.hasKey) {
+                            Surface(
+                                onClick = {
+                                    viewModel.clearAiKey()
+                                    aiKeyInput = ""
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = Color.Transparent,
+                                contentColor = InkSoft,
+                            ) {
+                                Text(
+                                    text = "Remove key",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = InkSoft,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "ai_note") {
+            Text(
+                text = "Suggestions are conservative: the assistant only adds a task when a next step is clearly yours and stated with confidence. Your original words and audio are never overwritten.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
 

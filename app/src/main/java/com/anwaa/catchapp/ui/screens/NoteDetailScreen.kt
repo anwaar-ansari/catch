@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,10 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,9 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anwaa.catchapp.data.AiStatus
 import com.anwaa.catchapp.data.AttachmentEntity
 import com.anwaa.catchapp.data.AttachmentKind
 import com.anwaa.catchapp.data.NoteEntity
@@ -73,13 +79,18 @@ import com.anwaa.catchapp.ui.theme.CatchSerif
 import com.anwaa.catchapp.ui.theme.Error
 import com.anwaa.catchapp.ui.theme.Ink
 import com.anwaa.catchapp.ui.theme.InkSoft
+import com.anwaa.catchapp.ui.theme.LimeSoft
 import com.anwaa.catchapp.ui.theme.Line
 import com.anwaa.catchapp.ui.theme.Moss
 import com.anwaa.catchapp.ui.theme.Muted
 import com.anwaa.catchapp.ui.theme.Paper
 import com.anwaa.catchapp.ui.theme.PaperDeep
 import com.anwaa.catchapp.ui.theme.Sage
+import com.anwaa.catchapp.ui.theme.Terracotta
+import com.anwaa.catchapp.ui.theme.TerracottaSoft
+import com.anwaa.catchapp.ui.theme.White
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NoteDetailScreen(
     viewModel: CatchViewModel,
@@ -95,6 +106,10 @@ fun NoteDetailScreen(
     val note by noteFlow.collectAsStateWithLifecycle(initialValue = null)
     val attachments by attachmentsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val linkedTasks by tasksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val aiState by viewModel.aiSettingsState.collectAsStateWithLifecycle()
+
+    val labelList = note?.labels.orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
+    val hasTranscript = !note?.transcript.isNullOrBlank()
 
     var editing by rememberSaveable(noteId) { mutableStateOf(false) }
     var editTitle by rememberSaveable(noteId) { mutableStateOf("") }
@@ -245,6 +260,43 @@ fun NoteDetailScreen(
                     fontFamily = CatchSerif,
                 )
             }
+
+            when (current.aiStatus) {
+                AiStatus.PENDING, AiStatus.PROCESSING -> {
+                    item(key = "ai_working") {
+                        AiWorkingCard(hasAudio = attachments.any { it.kind == AttachmentKind.AUDIO })
+                    }
+                }
+                AiStatus.FAILED -> {
+                    item(key = "ai_failed") {
+                        AiFailedCard(
+                            message = current.aiError ?: "The assistant couldn't finish this note.",
+                            onRetry = { viewModel.queueAiProcessing(noteId) },
+                        )
+                    }
+                }
+                AiStatus.DONE -> {
+                    val gist = current.gist.orEmpty()
+                    if (gist.isNotBlank() || labelList.isNotEmpty()) {
+                        item(key = "gist_header") {
+                            SectionHeader(
+                                title = "IN A LINE",
+                                actionLabel = if (aiState.isReady) "Tidy again" else null,
+                                onAction = if (aiState.isReady) {
+                                    { viewModel.queueAiProcessing(noteId) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                        item(key = "gist_card") {
+                            AiGistCard(gist = gist, labels = labelList)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+
             item(key = "body") {
                 if (current.body.isNotBlank()) {
                     Text(
@@ -252,7 +304,7 @@ fun NoteDetailScreen(
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.headlineSmall.lineHeight),
                         color = Ink,
                     )
-                } else if (attachments.any { it.kind == AttachmentKind.AUDIO }) {
+                } else if (attachments.any { it.kind == AttachmentKind.AUDIO } && !hasTranscript) {
                     Text(
                         text = "A voice note, kept just as you left it. Press play below.",
                         style = MaterialTheme.typography.bodyLarge,
@@ -261,11 +313,38 @@ fun NoteDetailScreen(
                     )
                 }
             }
+
+            val transcript = current.transcript.orEmpty()
+            if (transcript.isNotBlank()) {
+                item(key = "transcript_header") {
+                    SectionHeader(title = "TRANSCRIPT", modifier = Modifier.padding(top = 4.dp))
+                }
+                item(key = "transcript") {
+                    CatchCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = PaperDeep.copy(alpha = 0.7f),
+                        borderColor = Line.copy(alpha = 0.7f),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                    ) {
+                        Text(
+                            text = transcript,
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.headlineSmall.lineHeight),
+                            color = InkSoft,
+                        )
+                    }
+                }
+            }
         }
 
         if (attachments.isNotEmpty()) {
             item(key = "attachments") {
                 AttachmentStack(attachments)
+            }
+        }
+
+        if (!editing && current.aiStatus == AiStatus.NONE && aiState.isReady) {
+            item(key = "ai_offer") {
+                AiOfferCard(onClick = { viewModel.queueAiProcessing(noteId) })
             }
         }
 
@@ -325,7 +404,11 @@ fun NoteDetailScreen(
 
         item(key = "footer_note") {
             Text(
-                text = "Kept on this phone. No account, no cloud.",
+                text = if (aiState.isReady) {
+                    "Kept on this phone. The assistant only sees notes you send it."
+                } else {
+                    "Kept on this phone. No account, no cloud."
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
@@ -373,6 +456,174 @@ fun NoteDetailScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun AiWorkingCard(hasAudio: Boolean) {
+    CatchCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = LimeSoft,
+        borderColor = Line.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = Moss,
+                strokeWidth = 2.dp,
+            )
+            Spacer(Modifier.size(13.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (hasAudio) "Transcribing and tidying…" else "Tidying this note…",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Ink,
+                )
+                Spacer(Modifier.size(2.dp))
+                Text(
+                    text = "You can leave this screen. It keeps going.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSoft,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiFailedCard(message: String, onRetry: () -> Unit) {
+    CatchCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = TerracottaSoft.copy(alpha = 0.7f),
+        borderColor = Line.copy(alpha = 0.4f),
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+    ) {
+        Column {
+            Text(
+                text = "ASSISTANT",
+                style = MaterialTheme.typography.labelSmall,
+                color = Terracotta,
+                letterSpacing = MaterialTheme.typography.labelSmall.letterSpacing,
+            )
+            Spacer(Modifier.size(5.dp))
+            Text(
+                text = "Couldn’t tidy this one.",
+                style = MaterialTheme.typography.titleMedium,
+                color = Ink,
+            )
+            Spacer(Modifier.size(4.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSoft,
+            )
+            Spacer(Modifier.size(11.dp))
+            Surface(
+                onClick = onRetry,
+                shape = RoundedCornerShape(50),
+                color = Moss,
+                contentColor = White,
+            ) {
+                Text(
+                    text = "Try again",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = White,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiGistCard(gist: String, labels: List<String>) {
+    CatchCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = Sage.copy(alpha = 0.72f),
+        borderColor = Color.Transparent,
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Column {
+            if (gist.isNotBlank()) {
+                Text(
+                    text = gist,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Ink,
+                    fontFamily = CatchSerif,
+                )
+            }
+            if (labels.isNotEmpty()) {
+                if (gist.isNotBlank()) Spacer(Modifier.size(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    labels.forEach { label ->
+                        SourceTag(text = label, tone = TagTone.Lime)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiOfferCard(onClick: () -> Unit) {
+    CatchCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = PaperDeep.copy(alpha = 0.6f),
+        borderColor = Line,
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Card),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Moss, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.size(11.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Let the assistant tidy this note",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Ink,
+                    )
+                    Spacer(Modifier.size(2.dp))
+                    Text(
+                        text = "A short gist, a few labels, and any next step you clearly stated. Your own words stay as they are.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSoft,
+                    )
+                }
+            }
+            Spacer(Modifier.size(12.dp))
+            Surface(
+                onClick = onClick,
+                shape = RoundedCornerShape(50),
+                color = Moss,
+                contentColor = White,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = White)
+                    Text("Tidy with AI", style = MaterialTheme.typography.labelMedium, color = White)
+                }
+            }
+        }
     }
 }
 
