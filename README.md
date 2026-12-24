@@ -1,8 +1,22 @@
 # Catch
 
+[![Android build](https://github.com/anwaar-ansari/catch/actions/workflows/android.yml/badge.svg)](https://github.com/anwaar-ansari/catch/actions/workflows/android.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-5b8cff.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/anwaar-ansari/catch?color=5b8cff)](https://github.com/anwaar-ansari/catch/releases)
+
 A private, local-first Android app for catching notes and turning the important ones into small next steps. Built for one person. There are no accounts or folders, and nothing turns red when you miss a day.
 
+**Download:** [Releases](https://github.com/anwaar-ansari/catch/releases) — `Catch-android-0.4.0.apk` (release-signed, Android 8.0+; SHA-256 in the release notes).
+
 Working title: **Catch**. Current version: **0.4.0**.
+
+## Download
+
+| For | File | Size | SHA-256 |
+| --- | --- | --- | --- |
+| Android 8.0+ | `Catch-android-0.4.0.apk` | 55.20 MB | `4AFABB506E6B29916590BE808CEC2B44041EFDF8C719440CD8B80AD0AB6FC375` |
+
+**Install:** download the APK on your phone and open it (allow “install unknown apps” if asked). It is signed with a personal release key. If you previously installed a debug build (0.1–0.3), export a backup, uninstall the debug app, install this, then restore. Debug builds are also available as CI artifacts from the Actions tab.
 
 ## What works now (v0.4)
 
@@ -90,7 +104,7 @@ Catch/
 Requirements: JDK 17+, Android SDK platform 36 + build-tools (set in `local.properties`).
 
 ```powershell
-cd C:\Users\anwaa\Catch
+cd Catch
 .\gradlew.bat :app:assembleDebug :app:assembleRelease
 adb install -r dist\Catch-0.4.0-release.apk
 ```
