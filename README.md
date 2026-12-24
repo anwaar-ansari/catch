@@ -6,15 +6,15 @@
 
 A private, local-first Android app for catching notes and turning the important ones into small next steps. Built for one person. There are no accounts or folders, and nothing turns red when you miss a day.
 
-**Download:** [Releases](https://github.com/anwaar-ansari/catch/releases) — `Catch-android-0.4.0.apk` (release-signed, Android 8.0+; SHA-256 in the release notes).
+**Download:** [Releases](https://github.com/anwaar-ansari/catch/releases) - `Catch-android-0.4.1.apk` (release-signed, Android 8.0+; SHA-256 in the release notes).
 
-Working title: **Catch**. Current version: **0.4.0**.
+Working title: **Catch**. Current version: **0.4.1**.
 
 ## Download
 
 | For | File | Size | SHA-256 |
 | --- | --- | --- | --- |
-| Android 8.0+ | `Catch-android-0.4.0.apk` | 55.20 MB | `4AFABB506E6B29916590BE808CEC2B44041EFDF8C719440CD8B80AD0AB6FC375` |
+| Android 8.0+ | `Catch-android-0.4.1.apk` | 55.20 MB | `6E3B78700A92137A39A67FE4A8CFAE53F43311EF1C8548F5230441174B77282E` |
 
 **Install:** download the APK on your phone and open it (allow “install unknown apps” if asked). It is signed with a personal release key. If you previously installed a debug build (0.1–0.3), export a backup, uninstall the debug app, install this, then restore. Debug builds are also available as CI artifacts from the Actions tab.
 
@@ -50,7 +50,7 @@ Working title: **Catch**. Current version: **0.4.0**.
   - If the assistant is off or no key is configured, every other feature works unchanged and no network request is made.
 - **Backup**: export/restore a single zip containing `backup.json` (notes, tasks, AI fields, waiting-on fields, OCR text, privacy flag, attachment metadata) + attachments. Restore replaces local data. Assistant settings stay device-local and are not part of the backup. Backup format v4 reads v1–v4. Export can optionally encrypt the zip with a passphrase (PBKDF2-HMAC-SHA256 + AES-256-GCM); export without a passphrase to keep a plain, inspectable zip.
 - **Google Keep import**: import text notes from a Google Takeout Keep zip (title, body, checklists). Photos and drawings are not imported.
-- **Signed release build**: `dist\Catch-0.4.0-release.apk`, signed with a personal release key kept outside git.
+- **Signed release build**: `dist\Catch-0.4.1-release.apk`, signed with a personal release key kept outside git.
 - **Privacy defaults**: app sandbox storage, no Catch server, no analytics, `allowBackup=false`.
 
 ## Using the assistant
@@ -106,11 +106,11 @@ Requirements: JDK 17+, Android SDK platform 36 + build-tools (set in `local.prop
 ```powershell
 cd Catch
 .\gradlew.bat :app:assembleDebug :app:assembleRelease
-adb install -r dist\Catch-0.4.0-release.apk
+adb install -r dist\Catch-0.4.1-release.apk
 ```
 
-- `dist\Catch-0.4.0-release.apk` is signed with the personal release key.
-- `dist\Catch-0.4.0-debug.apk` is debug-signed and allows cleartext only to the local mock host.
+- `dist\Catch-0.4.1-release.apk` is signed with the personal release key.
+- `dist\Catch-0.4.1-debug.apk` is debug-signed and allows cleartext only to the local mock host.
 - First time moving from the old debug APK to release? Export a backup from debug, uninstall `com.anwaa.catchapp`, install release, then restore the backup.
 
 Unit tests and lint:
@@ -124,6 +124,7 @@ Current verification: **24 unit tests pass**, Android Lint passes, debug and sig
 - v0.1: first-run empty state, example day, Today's three, complete-from-notification, capture note, capture note+task with reminder, notification permission prompt, exact-time reminder firing, shared-text capture through the share target, Tasks, Search, note detail, Settings.
 - v0.2: Room migration 1 → 2 with existing data preserved; AI settings form saving an encrypted key (confirmed stored as Keystore ciphertext, never plaintext); auto-tidy through the local mock (Inbox title + gist updated, note detail shows gist/labels, raw body preserved); conservative auto-task creation (one explicit high-confidence task created; a low-confidence one skipped); and "Break it down into tiny steps" populating the task detail. Transcription is covered by unit tests against a multipart mock; it was not exercised with a real WhatsApp voice note on this emulator.
 - v0.3: Room migration 2 → 3 with existing notes/tasks preserved; **Start for 5 minutes** opened on a task, switched to 2 min, paused/resumed, kept counting while the app was in the background, reached “That’s 2 minutes you gave it.”, and “Mark task done” completed the task; **Today’s three widget** was added through the launcher widget picker, rendered the real focus tasks, one-tap check-off removed a task from the widget and database, and Open returned to Catch; **Waiting on** was enabled on a task with “the pension office”, saved, and appeared under WAITING ON with “the pension office · follow up Tomorrow” and the waiting reminder wording.
+- v0.4.1 (patch): mid-job **Keep private** guard so an in-flight transcription/tidy-up cannot write results after privacy is turned on; “Not today” now moves undated tasks to tomorrow instead of only unfocusing them; capture sheet scrolls on small screens; stale voice drafts are cleaned after 24 hours. 24 unit tests pass, lint passes, debug and signed release APKs build.
 - v0.4: Room migration 3 → 4 with existing data preserved; in-app voice note recorded (microphone permission prompt, live timer, stop, attach, save) and shown as a playable audio note; **Keep private** toggled on, hid the assistant error card, and blocked AI retry; on-device OCR ran through WorkManager on a selected photo and filled the note’s OCR text/preview; debug and signed release APKs built; release signature verified with `apksigner`. Keep parser and backup crypto are covered by unit tests. Not exercised end-to-end on the emulator in v0.4: morning brief/evening prompt delivery, calendar glance with real events, encrypted backup file-picker round-trip, and Google Keep import through the document picker.
 
 ### Testing the assistant with the local mock

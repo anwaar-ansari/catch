@@ -15,6 +15,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -210,7 +212,7 @@ fun CaptureSheet(
             recordingSeconds = 0
             while (isRecording) {
                 delay(1_000L)
-                recordingSeconds += 1
+                if (isRecording) recordingSeconds += 1
             }
         }
     }
@@ -298,6 +300,7 @@ fun CaptureSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(start = 22.dp, end = 22.dp, bottom = 18.dp),

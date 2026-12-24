@@ -295,11 +295,13 @@ class CatchRepository(
         val today = LocalDate.now(zone)
         val tomorrow = today.plusDays(1)
         val due = task.dueAt
-        val newDue = if (due != null && !TimeUtils.localDate(due, zone).isAfter(today)) {
-            val time = TimeUtils.localTime(due, zone)
-            TimeUtils.at(tomorrow, time.hour, time.minute, zone)
-        } else {
-            due
+        val newDue = when {
+            due == null -> TimeUtils.at(tomorrow, 9, 0, zone)
+            !TimeUtils.localDate(due, zone).isAfter(today) -> {
+                val time = TimeUtils.localTime(due, zone)
+                TimeUtils.at(tomorrow, time.hour, time.minute, zone)
+            }
+            else -> due
         }
         val remind = task.remindAt
         val newRemind = if (remind != null && !TimeUtils.localDate(remind, zone).isAfter(today)) {
@@ -499,6 +501,12 @@ class CatchRepository(
                 throw AiException("There's no text to tidy yet. Add a few words, a photo with text, or a voice note.")
             }
 
+            // Privacy check after any transcription/OCR delay and before sending anything else to the provider.
+            if (noteDao.getById(noteId)?.isPrivate == true) {
+                noteDao.updateAiStatus(noteId, AiStatus.NONE, null, System.currentTimeMillis())
+                return
+            }
+
             val analysis = aiClient.analyze(
                 config = config,
                 text = workingNote.body,
@@ -506,8 +514,13 @@ class CatchRepository(
                 source = workingNote.source,
                 photoText = workingNote.ocrText,
             )
-            val now = System.currentTimeMillis()
             val latest = noteDao.getById(noteId) ?: note
+            // The user may have flipped "Keep private" while the provider call was in flight.
+            if (latest.isPrivate) {
+                noteDao.updateAiStatus(noteId, AiStatus.NONE, null, System.currentTimeMillis())
+                return
+            }
+            val now = System.currentTimeMillis()
             val newTitle = analysis.title.ifBlank { latest.title }
             val newGist = analysis.gist.ifBlank { null }
             val labels = analysis.labels.joinToString(", ")

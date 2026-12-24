@@ -41,6 +41,14 @@ class CatchApp : Application() {
                 .distinctUntilChanged()
                 .collect { TodayWidgetUpdater.updateAll(applicationContext) }
         }
+        appScope.launch {
+            runCatching {
+                val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                java.io.File(cacheDir, "voice_drafts").listFiles()
+                    ?.filter { it.lastModified() < cutoff }
+                    ?.forEach { it.delete() }
+            }
+        }
     }
 
     companion object {
