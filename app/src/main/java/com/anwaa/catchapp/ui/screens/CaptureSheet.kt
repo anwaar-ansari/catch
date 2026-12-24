@@ -201,7 +201,7 @@ fun CaptureSheet(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "No title needed. Catch it first; tidy it later if you want.",
+                text = "Type or say whatever it is. You can tidy it later.",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkSoft,
             )
@@ -344,7 +344,7 @@ fun CaptureSheet(
                                     text = if (dueChoice == DueChoice.NONE) {
                                         "Add a date first"
                                     } else {
-                                        "One quiet nudge ${reminderDayPrefix}around ${TimeUtils.formatTime(reminderPreview ?: 0L, is24Hour = false)}"
+                                        "One reminder ${reminderDayPrefix}around ${TimeUtils.formatTime(reminderPreview ?: 0L, is24Hour = false)}"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Muted,
@@ -371,7 +371,7 @@ fun CaptureSheet(
                     if (asTask && reminderOn && !notificationsAllowed) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Notifications are off for Catch, so this nudge won’t show until you turn them on in Settings.",
+                            text = "Notifications are off for Catch, so this reminder won’t show until you turn them on in Settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkSoft,
                         )
@@ -413,7 +413,7 @@ fun CaptureSheet(
             )
             Spacer(Modifier.height(9.dp))
             Text(
-                text = "Saved on this phone. No account, no cloud.",
+                text = "Saved on this phone. Nothing is uploaded unless you use the assistant.",
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall,
                 color = Muted,

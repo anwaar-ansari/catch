@@ -1,10 +1,10 @@
 # Catch
 
-A private, local-first Android app for catching notes and turning the important ones into gentle next steps. Built for one person, with ADHD-friendly defaults: no account, no folders, no red badges, no streak shame.
+A private, local-first Android app for catching notes and turning the important ones into small next steps. Built for one person. There are no accounts or folders, and nothing turns red when you miss a day.
 
-Working title: **Catch**. Current version: **0.3.0**.
+Working title: **Catch**. Current version: **0.3.1**.
 
-## What works now (v0.3)
+## What works now (v0.3.1)
 
 - **Android app** in Kotlin + Jetpack Compose (Material 3), min SDK 26, target/compile SDK 36.
 - **Capture sheet** with text, voice typing via Android's system recognizer, photo attachment, "Just a note" or "Note + task", quick Today/Tomorrow date and optional reminder.
@@ -13,7 +13,7 @@ Working title: **Catch**. Current version: **0.3.0**.
   - Capture widget with Type / Talk / Photo, plus a **Quick Settings tile**.
   - **Today’s three widget** (`Catch · Today’s three`): shows up to three chosen tasks with one-tap check-off; tap a task row to open it in Catch; updates automatically when tasks change. Empty state opens Catch to choose.
 - **Today** with the "Today's three" focus card, Also today, a collapsed "Still here" section for older tasks, and one resurfaced note. No red overdue styling.
-- **Focus timer (new in 0.3)**: on any open task tap **Start for 5 minutes**. The sheet offers 2 / 5 / 10 minute durations, a gentle countdown ring, pause/resume, a haptic finished state (“You showed up. That counts.”), Keep going, Mark task done, and Stop timer / Stop here. No streaks, no score, stopping early is always allowed.
+- **Focus timer (new in 0.3)**: on any open task tap **Start for 5 minutes**. The sheet offers 2 / 5 / 10 minute durations, a countdown ring, pause/resume, a haptic finished state (“That’s 5 minutes you gave it.”), Keep going, Mark task done, and Stop timer / Stop here. You can stop whenever you need to.
 - **Waiting on follow-ups (new in 0.3)**: flip **Waiting on someone?** in a task to move it out of Today’s three, the focus picker, and the Today widget. Add an optional “Who or what?” label (e.g. “Sam · budget numbers”). The normal date and reminder fields become the follow-up date and check-in nudge. Waiting items live under **WAITING ON** on the Tasks tab; if the follow-up date arrives they also show in **Also today** / **Still here** on Today. Their notification is prefixed “Follow up ·” and mentions who you’re checking in with.
 - **Inbox** with all active notes, source tags, attachment indicators, and a "Tidying…" marker while the assistant works.
 - **Tasks** grouped into Still here / Today / Upcoming / Anytime, plus Done tab.
@@ -82,10 +82,10 @@ Requirements: JDK 17+, Android SDK platform 36 + build-tools (set in `local.prop
 ```powershell
 cd C:\Users\anwaa\Catch
 .\gradlew.bat :app:assembleDebug
-adb install -r dist\Catch-0.3.0-debug.apk
+adb install -r dist\Catch-0.3.1-debug.apk
 ```
 
-The APK is copied to `dist\Catch-0.3.0-debug.apk`. It is debug-signed, which is fine for personal sideloading.
+The APK is copied to `dist\Catch-0.3.1-debug.apk`. It is debug-signed, which is fine for personal sideloading.
 
 Unit tests and lint:
 
@@ -97,7 +97,7 @@ Current verification: **19 unit tests pass**, Android Lint passes, the APK build
 
 - v0.1: first-run empty state, example day, Today's three, complete-from-notification, capture note, capture note+task with reminder, notification permission prompt, exact-time reminder firing, shared-text capture through the share target, Tasks, Search, note detail, Settings.
 - v0.2: Room migration 1 → 2 with existing data preserved; AI settings form saving an encrypted key (confirmed stored as Keystore ciphertext, never plaintext); auto-tidy through the local mock (Inbox title + gist updated, note detail shows gist/labels, raw body preserved); conservative auto-task creation (one explicit high-confidence task created; a low-confidence one skipped); and "Break it down into tiny steps" populating the task detail. Transcription is covered by unit tests against a multipart mock; it was not exercised with a real WhatsApp voice note on this emulator.
-- v0.3: Room migration 2 → 3 with existing notes/tasks preserved; **Start for 5 minutes** opened on a task, switched to 2 min, paused/resumed, kept counting while the app was in the background, reached “You showed up. That counts.”, and “Mark task done” completed the task; **Today’s three widget** was added through the launcher widget picker, rendered the real focus tasks, one-tap check-off removed a task from the widget and database, and Open returned to Catch; **Waiting on** was enabled on a task with “the pension office”, saved, and appeared under WAITING ON with “Waiting on the pension office · follow up friday” and the waiting reminder wording. Not re-tested on-device in 0.3: the waiting task being due today on Today (covered by the same due-date query path as regular tasks), and backup round-trip.
+- v0.3: Room migration 2 → 3 with existing notes/tasks preserved; **Start for 5 minutes** opened on a task, switched to 2 min, paused/resumed, kept counting while the app was in the background, reached “That’s 2 minutes you gave it.”, and “Mark task done” completed the task; **Today’s three widget** was added through the launcher widget picker, rendered the real focus tasks, one-tap check-off removed a task from the widget and database, and Open returned to Catch; **Waiting on** was enabled on a task with “the pension office”, saved, and appeared under WAITING ON with “the pension office · follow up Tomorrow” and the waiting reminder wording. Not re-tested on-device in 0.3: the waiting task being due today on Today (covered by the same due-date query path as regular tasks), and backup round-trip.
 
 ### Testing the assistant with the local mock
 
@@ -121,19 +121,17 @@ The mock returns a fixed tidy-up/task result and a fixed transcript, so no real 
 | ![Today](docs/screenshots/today.png) | ![Capture sheet](docs/screenshots/capture-sheet.png) |
 | Today | Capture sheet |
 | ![Inbox](docs/screenshots/inbox.png) | ![Tasks](docs/screenshots/tasks.png) |
-| Inbox | Tasks |
-| ![Task editor](docs/screenshots/task-editor.png) | ![Reminder](docs/screenshots/notification.png) |
-| Task editor with quiet-hours-aware reminder | Gentle reminder with Done / Snooze / Tomorrow |
-| ![Search](docs/screenshots/search.png) | ![Note detail](docs/screenshots/note-detail.png) |
-| Search across notes + tasks | Note detail with linked next step |
-| ![Settings](docs/screenshots/settings.png) | ![Empty state](docs/screenshots/empty-today.png) |
-| Settings | First-run empty state |
-| ![Focus timer](docs/screenshots/focus-timer.png) | ![Today widget](docs/screenshots/today-widget.png) |
-| Start for 5 minutes (2-minute ring shown) | Today’s three home-screen widget |
-| ![Waiting on](docs/screenshots/waiting-on.png) | ![Focus finished](docs/screenshots/focus-finished.png) |
-| Waiting on follow-ups in Tasks | Timer finished — no streak, no score |
+| Inbox | Tasks, including Waiting on |
+| ![Task editor](docs/screenshots/task-editor.png) | ![Focus timer](docs/screenshots/focus-timer.png) |
+| Task editor with Start for 5 minutes | Start for 2 minutes |
+| ![Focus finished](docs/screenshots/focus-finished.png) | ![Today widget](docs/screenshots/today-widget.png) |
+| Timer finished: “That’s 2 minutes you gave it.” | Today’s three home-screen widget |
+| ![Note detail](docs/screenshots/note-detail.png) | ![Search](docs/screenshots/search.png) |
+| Note detail with assistant gist and raw text | Search across notes and tasks |
+| ![Settings](docs/screenshots/settings.png) | ![Assistant task steps](docs/screenshots/ai-task.png) |
+| Settings and Smart assistant | Break it down into tiny steps |
 
-Assistant phase screenshots are in `docs/screenshots/ai-settings.png`, `ai-note.png`, and `ai-task.png`.
+More assistant screenshots: `docs/screenshots/ai-note.png`.
 
 ## Using it with WhatsApp
 

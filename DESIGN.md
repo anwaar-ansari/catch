@@ -72,16 +72,20 @@ No red is used for overdue tasks, counts, or reminders. Overdue work is "Still h
 
 ## Voice
 
-Warm, plain, never patronising. No "squirrel", no "you failed", no "streak lost".
+Warm and plain. It should sound like a person who lives with the same kind of brain, not a productivity coach. No "squirrel", no "you failed", no "streak lost".
 
 Examples:
 
-- Empty Today: "Nothing to carry yet."
-- After a completion: "Done. That counts."
+- Empty Today: "Nothing here yet."
+- After a completion: "Done. It's off your list."
 - Overdue section: "2 things can wait a little longer."
-- Backlog: "No unread count. Nothing to clear."
+- Inbox footer: "You don't have to clear this."
 - Task editor: "Keep it small enough to start."
-- Settings: "If it ever starts to feel like another job, delete a feature."
+- Settings: "If Catch starts to feel like another job, turn a feature off."
+- Timer finished: "That's 5 minutes you gave it."
+- Capture helper: "Type it or say it. You can tidy it later."
+
+The v0.3 copy pass applied the `x-humanizer` skill's scrub rules to interface copy: remove negative parallelism ("No title. No folder. Just catch it."), stacked triads ("No projects. No backlog score. Just the next things."), forced staccato pairs ("You showed up. That counts."), and repeated slogan words like "gentle" and "quiet". One natural list of concrete things is fine; a pattern is not.
 
 ## Screen inventory
 
@@ -92,7 +96,7 @@ Examples:
 5. **Note detail** — source + date, serif title, body, playable audio / image previews, linked next steps, edit, archive/restore, delete with confirmation.
 6. **Capture sheet** — "What's on your mind?", text + voice typing + photo, Just a note / Note + task, When (Today/Tomorrow/No date), Remind me toggle.
 7. **Task editor sheet** — title, detail, when (No date / Today / Tomorrow / Pick date), reminder switch + quick times + custom time picker, repeat, pick for today, delete with confirmation.
-8. **Focus picker sheet** — pick up to three for today, "Three is enough for one day."
+8. **Focus picker sheet** — pick up to three for today: "Choose up to three. You can swap them any time."
 9. **Settings** — notification + exact alarm permissions, quiet hours, ways to catch, backup export/restore, example day, clear everything, about.
 
 ## Assistant phase (v0.2)
@@ -101,7 +105,7 @@ The assistant follows the same rules rather than introducing a new visual langua
 
 - **Settings → Smart assistant** is a quiet sage-tinted card: moss switches, standard outlined fields, a single moss "Save assistant" pill. The API key field uses password masking and says "Saved — leave blank to keep" once a key exists. No "AI magic" gradients or chat bubbles.
 - **Note detail** shows assistant output as a soft sage "In a line" card with serif gist + lime label tags, then the user's own raw text in plain ink. The raw capture always comes from the user; the assistant layer is visibly supplemental.
-- **Working state** is a quiet lime card with a small spinner and "You can leave this screen. It keeps going." No blocking dialogs.
+- **Working state** is a soft lime card with a small spinner and "You can leave this screen. It'll keep going." No blocking dialogs.
 - **Error state** is warm terracotta, not red: "Couldn't tidy this one." plus the reason and one "Try again" pill.
 - **Offer state** for notes not yet tidied is a dotted/quiet card: "Let the assistant tidy this note" with one "Tidy with AI" action and a plain explanation of what will happen.
 - **Break it down** in the task editor is a small sage pill that fills the detail field with a "Small steps:" numbered list. The user can edit every line, and the sheet grows up to 8 lines instead of hiding steps behind a scroll.
@@ -110,7 +114,7 @@ Privacy is part of the visual language too: the Settings card explains exactly w
 
 ## v0.3: starting, waiting, and home-screen presence
 
-- **Start for 5 minutes** is a rounded sheet with one large ring (moss progress on a sage track) and the task title beneath it. Duration pills 2 / 5 / 10 sit above the ring; Pause is the one moss pill, with quiet text actions below for Mark task done / Stop timer. Finished copy is “You showed up. That counts.” — no confetti, no red, no penalty.
+- **Start for 5 minutes** is a rounded sheet with one large ring (moss progress on a sage track) and the task title beneath it. Duration pills 2 / 5 / 10 sit above the ring; Pause is the one moss pill, with plain text actions below for Mark task done / Stop timer. Finished copy is "That's 5 minutes you gave it." with "You can stop whenever you need to." No confetti, no red, no penalty.
 - **Waiting on** reuses the standard task editor card style: an optional “Who or what?” field expands inside a lime-tinted card. The date section relabels to FOLLOW UP and the reminder title becomes “Remind me to follow up”. In Tasks, waiting items sit under a separate WAITING ON heading with an hourglass meta line, so they never mix with things you can do right now.
 - **Today’s three widget** mirrors the Today card: paper background, serif heading, empty check circles, bold task titles, soft metadata. A tap on the circle completes; a tap on the row opens the task; the empty state is a calm invitation rather than three empty checkboxes in the preview.
 

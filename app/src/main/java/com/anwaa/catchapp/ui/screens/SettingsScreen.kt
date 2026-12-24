@@ -217,7 +217,7 @@ fun SettingsScreen(
 
         item(key = "title") {
             Text(
-                text = "Make it quieter,\nor make it yours.",
+                text = "Make Catch\nfit your week.",
                 style = MaterialTheme.typography.displaySmall,
                 color = Ink,
                 fontFamily = CatchSerif,
@@ -263,7 +263,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Tidy new captures", style = MaterialTheme.typography.titleSmall, color = Ink)
                             Text(
-                                text = "Transcribe voice notes and pull out what matters, in the background.",
+                                text = "Transcribe voice notes and tidy new captures in the background.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkSoft,
                             )
@@ -323,7 +323,7 @@ fun SettingsScreen(
                         colors = catchFieldColors(),
                     )
                     Text(
-                        text = "Only notes you send to the assistant leave this phone, straight to the provider you configure. There is no Catch server.",
+                        text = "Only notes the assistant processes leave this phone. They go straight to the provider you set up here; there’s no Catch server in between.",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkSoft,
                     )
@@ -379,7 +379,7 @@ fun SettingsScreen(
         }
         item(key = "ai_note") {
             Text(
-                text = "Suggestions are conservative: the assistant only adds a task when a next step is clearly yours and stated with confidence. Your original words and audio are never overwritten.",
+                text = "The assistant only adds a task when the note clearly says you’ll do it, and it’s confident. It won’t change your original words or audio.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -396,7 +396,7 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Rounded.NotificationsNone,
                         title = "Notifications",
-                        subtitle = if (notificationsOn) "On. Reminders can reach you." else "Off. Turn them on so nudges can arrive.",
+                        subtitle = if (notificationsOn) "On. Reminders can reach you." else "Off. Turn them on so reminders can arrive.",
                         actionLabel = if (notificationsOn) "Manage" else "Turn on",
                         onAction = { enableNotifications() },
                     )
@@ -404,7 +404,7 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Rounded.Schedule,
                         title = "Exact reminder timing",
-                        subtitle = if (exactAlarmsOn) "On. Nudges arrive at the time you picked." else "Off. Android may delay a nudge a little.",
+                        subtitle = if (exactAlarmsOn) "On. Reminders arrive at the time you picked." else "Off. Android may delay a reminder a little.",
                         actionLabel = if (exactAlarmsOn) null else "Allow",
                         onAction = if (exactAlarmsOn) null else ({ openExactAlarmSettings() }),
                     )
@@ -418,7 +418,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Quiet hours", style = MaterialTheme.typography.titleMedium, color = Ink)
                             Text(
-                                text = "Nudges that land in this window wait until it ends.",
+                                text = "Reminders that fall in this window wait until it ends.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkSoft,
                             )
@@ -453,7 +453,7 @@ fun SettingsScreen(
         }
         item(key = "quiet_note") {
             Text(
-                text = "Three is still the limit for Today’s three. Reminders are only for things you explicitly asked to be reminded about.",
+                text = "Today’s three stays at three. Reminders only appear for tasks where you set one.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -556,13 +556,13 @@ fun SettingsScreen(
                     Text("Catch", style = MaterialTheme.typography.headlineSmall, color = Ink, fontFamily = CatchSerif)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Version ${BuildConfig.VERSION_NAME} · local-first, single-user, no account, no cloud, no tracking.",
+                        text = "Version ${BuildConfig.VERSION_NAME}. Built for one person, stored on this phone, with no Catch account or analytics.",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkSoft,
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "If it ever starts to feel like another job, delete a feature. It is here to make your week lighter, not to score it.",
+                        text = "If Catch starts to feel like another job, turn a feature off. It’s supposed to make your week lighter.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )

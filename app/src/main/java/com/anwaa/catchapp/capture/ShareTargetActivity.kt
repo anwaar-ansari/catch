@@ -39,7 +39,7 @@ class ShareTargetActivity : ComponentActivity() {
         val dedupedUris = streamUris.distinct()
 
         if (sharedText.isBlank() && dedupedUris.isEmpty()) {
-            Toast.makeText(this, "Nothing to catch", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "There was nothing to save", Toast.LENGTH_SHORT).show()
             finish()
             return
         }

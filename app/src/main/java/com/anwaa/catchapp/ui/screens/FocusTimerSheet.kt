@@ -128,7 +128,10 @@ fun FocusTimerSheet(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = if (isFinished) "You showed up. That counts." else "One small start. You can stop after.",
+                text = when {
+                    isFinished -> "That's ${selectedMinutes} minutes you gave it."
+                    else -> "A small start is enough. You can stop when the timer ends."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkSoft,
                 textAlign = TextAlign.Center,
@@ -188,7 +191,7 @@ fun FocusTimerSheet(
                     Text(
                         text = when {
                             isFinished -> "done for now"
-                            isRunning -> "gently counting down"
+                            isRunning -> "counting down"
                             else -> "paused"
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -259,7 +262,7 @@ fun FocusTimerSheet(
                 }
             }
             Text(
-                text = "No streaks. No score. Stopping early is allowed.",
+                text = "You can stop whenever you need to.",
                 style = MaterialTheme.typography.labelSmall,
                 color = Muted,
                 textAlign = TextAlign.Center,

@@ -50,9 +50,9 @@ fun taskScheduleText(
 ): String? {
     if (task.waitingOn) {
         val parts = mutableListOf<String>()
-        parts += if (task.waitingFor.isNotBlank()) "Waiting on ${task.waitingFor}" else "Waiting on someone"
+        parts += if (task.waitingFor.isNotBlank()) task.waitingFor else "Waiting"
         (task.dueAt ?: task.remindAt)?.let { followUp ->
-            parts += "follow up ${TimeUtils.formatDayLabel(followUp, zone).lowercase()}"
+            parts += "follow up ${TimeUtils.formatDayLabel(followUp, zone)}"
         }
         return parts.joinToString(" · ")
     }
@@ -119,6 +119,7 @@ fun TaskRow(
                         color = InkSoft.copy(alpha = 0.9f),
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

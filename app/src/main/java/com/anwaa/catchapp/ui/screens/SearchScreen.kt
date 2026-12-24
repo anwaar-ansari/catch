@@ -110,7 +110,7 @@ fun SearchScreen(
                 }
                 item(key = "search_hint") {
                     Text(
-                        text = "Search checks note titles, note text, and task titles. Voice transcripts will be included once transcription is added.",
+                        text = "Search looks through note titles, note text, transcripts, and task titles.",
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 6.dp, vertical = 6.dp),

@@ -230,7 +230,7 @@ class CatchViewModel(
                     focusToday = draft.focusToday,
                 )
             }.onSuccess {
-                _messages.tryEmit(if (draft.asTask) "Caught and added to tasks." else "Caught.")
+                _messages.tryEmit(if (draft.asTask) "Saved to notes and tasks." else "Saved to notes.")
                 refreshToday()
             }.onFailure {
                 _messages.tryEmit("Couldn't save that. Try again.")
@@ -276,7 +276,7 @@ class CatchViewModel(
             when {
                 task == null -> _messages.tryEmit("That task is no longer here.")
                 task.status == TaskStatus.DONE -> _messages.tryEmit("That one is already done.")
-                task.waitingOn -> _messages.tryEmit("Waiting items are for following up, not starting.")
+                task.waitingOn -> _messages.tryEmit("Waiting items don't have a start timer. Follow up when the date comes.")
                 else -> {
                     _taskEditor.value = null
                     _focusTask.value = task
@@ -369,7 +369,7 @@ class CatchViewModel(
         viewModelScope.launch {
             runCatching { repository.completeTask(taskId) }
                 .onSuccess {
-                    _messages.tryEmit("Done. That counts.")
+                    _messages.tryEmit("Done. It's off your list.")
                     refreshToday()
                 }
         }
@@ -389,7 +389,7 @@ class CatchViewModel(
         viewModelScope.launch {
             val changed = repository.setFocusToday(taskId, focused)
             if (!changed) {
-                _messages.tryEmit("Three is the limit for today. Finish or unchoose one first.")
+                _messages.tryEmit("Three is the most that fits today. Swap or finish one first.")
             }
             refreshToday()
         }
@@ -547,7 +547,7 @@ class CatchViewModel(
     fun clearAiKey() {
         aiSettings.clearKey()
         _aiSettingsState.value = loadAiSettings()
-        _messages.tryEmit("Assistant key removed. Local notes and reminders still work.")
+        _messages.tryEmit("Key removed. Notes and reminders work as before.")
     }
 
     fun queueAiProcessing(noteId: Long) {

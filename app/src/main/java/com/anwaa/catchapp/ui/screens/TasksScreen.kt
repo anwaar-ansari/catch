@@ -106,7 +106,7 @@ fun TasksScreen(
                 ScreenTitle(
                     title = "Tasks",
                     kicker = "NOTES WITH A NEXT STEP",
-                    subtitle = "No projects. No backlog score. Just the next things.",
+                    subtitle = "The next things you’ve decided to do.",
                     modifier = Modifier.padding(end = 62.dp),
                 )
                 Surface(
@@ -207,7 +207,7 @@ fun TasksScreen(
                     }
                     item(key = "waiting_hint") {
                         Text(
-                            text = "These move at someone else’s pace. Check them when the follow-up comes, or tap the circle when it’s handled.",
+                            text = "These depend on someone else. Check in when the date comes, or tick the circle once it’s sorted.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Muted,
                             modifier = Modifier.padding(horizontal = 4.dp),
@@ -236,7 +236,7 @@ fun TasksScreen(
                         EmptyState(
                             icon = Icons.Rounded.TaskAlt,
                             title = "Nothing finished yet.",
-                            body = "That’s okay. A slow day still counts. When you finish something, it will rest here.",
+                            body = "That’s okay. When you finish something, it’ll show up here.",
                         )
                     }
                 }
@@ -251,7 +251,7 @@ fun TasksScreen(
                 }
                 item(key = "done_footer") {
                     Text(
-                        text = "Finished things stay here quietly. They are not a score.",
+                        text = "Finished tasks stay here so you can look back when you want.",
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp),

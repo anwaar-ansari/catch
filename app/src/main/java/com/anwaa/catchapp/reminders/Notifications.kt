@@ -25,10 +25,10 @@ object Notifications {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Gentle reminders",
+            "Reminders",
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "One quiet nudge when something you asked to remember comes due."
+            description = "Reminders for things you asked Catch to bring back."
             setShowBadge(false)
             enableVibration(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
@@ -76,19 +76,16 @@ object Notifications {
         val title = if (task.waitingOn) "Follow up · ${task.title}" else task.title.ifBlank { "A small thing" }
         val bodyText = if (task.waitingOn) {
             val who = task.waitingFor.trim()
-            if (who.isNotBlank()) {
-                "A gentle nudge to check in with $who. Done, snooze an hour, or move it to tomorrow morning."
-            } else {
-                "A gentle nudge to check in. Done, snooze an hour, or move it to tomorrow morning."
-            }
+            val target = if (who.isNotBlank()) " with $who" else ""
+            "Time to check in$target. Done, snooze an hour, or move it to tomorrow morning."
         } else {
-            "A gentle nudge. Not a demand. Done, snooze an hour, or move it to tomorrow morning."
+            "You asked to be reminded. Done, snooze an hour, or move it to tomorrow morning."
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText(if (task.waitingOn) "A gentle follow-up nudge." else "A gentle nudge. Not a demand.")
+            .setContentText(if (task.waitingOn) "Time to check in." else "A reminder you asked for.")
             .setColor(ContextCompat.getColor(context, R.color.moss))
             .setContentIntent(contentPi)
             .setAutoCancel(true)

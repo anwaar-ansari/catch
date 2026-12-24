@@ -51,7 +51,7 @@ fun InboxScreen(
             ScreenTitle(
                 title = "Inbox",
                 kicker = if (notes.isEmpty()) null else "${notes.size} notes",
-                subtitle = "Everything you’ve caught. No need to tidy it.",
+                subtitle = "Everything you’ve saved, newest first. No sorting needed.",
                 modifier = Modifier.padding(bottom = 4.dp),
             )
         }
@@ -64,8 +64,8 @@ fun InboxScreen(
                 ) {
                     EmptyState(
                         icon = Icons.Rounded.Inbox,
-                        title = "A quiet inbox.",
-                        body = "Share something from WhatsApp, talk it out, or type a line. It will wait here without asking you to sort it.",
+                        title = "Nothing in here yet.",
+                        body = "Share something from WhatsApp, use voice typing, or type a line. It’ll wait here, and you don’t have to sort it.",
                         actionLabel = "Catch something",
                         onAction = onCapture,
                     )
@@ -82,7 +82,7 @@ fun InboxScreen(
             }
             item(key = "footer") {
                 Text(
-                    text = "No unread count. Nothing to clear.",
+                    text = "You don’t have to clear this.",
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp),

@@ -146,8 +146,8 @@ fun TodayScreen(
                 ) {
                     EmptyState(
                         icon = Icons.Rounded.Add,
-                        title = "Nothing to carry yet.",
-                        body = "Catch a thought, a voice note, or something from WhatsApp. It lands here quietly, with no setup.",
+                        title = "Nothing here yet.",
+                        body = "Catch a thought, a voice note, or something from WhatsApp. It all lands here, and you don’t have to organise it.",
                         actionLabel = "Catch something",
                         onAction = onCapture,
                         secondaryLabel = "See an example day",
@@ -283,7 +283,7 @@ private fun TodayHeader(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "A few things, not everything.",
+            text = "A short list for today.",
             style = MaterialTheme.typography.bodyLarge,
             color = InkSoft,
         )
@@ -321,7 +321,7 @@ private fun BrainDumpCard(onClick: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "No title. No folder. Just catch it.",
+                    text = "Type it or say it. You can tidy it later.",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkSoft,
                 )
@@ -377,7 +377,7 @@ private fun FocusCard(
             if (focusTasks.isEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Pick up to three things for today. Everything else is allowed to wait.",
+                    text = "Pick up to three things for today. The rest can wait.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkSoft,
                 )
@@ -581,7 +581,7 @@ private fun ResurfaceCard(
                 color = Ink,
                 fontFamily = CatchSerif,
             )
-            if (note.body.isNotBlank()) {
+            if (note.body.isNotBlank() && !note.body.trim().equals(note.title.trim(), ignoreCase = true)) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = note.body.replace(Regex("\\s+"), " ").trim(),
@@ -653,7 +653,7 @@ private fun FocusPickerContent(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Three is enough for one day. You can swap them whenever you like.",
+            text = "Choose up to three. You can swap them any time.",
             style = MaterialTheme.typography.bodyMedium,
             color = InkSoft,
         )

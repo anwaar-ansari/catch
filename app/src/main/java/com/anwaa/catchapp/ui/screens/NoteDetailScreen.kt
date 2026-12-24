@@ -306,7 +306,7 @@ fun NoteDetailScreen(
                     )
                 } else if (attachments.any { it.kind == AttachmentKind.AUDIO } && !hasTranscript) {
                     Text(
-                        text = "A voice note, kept just as you left it. Press play below.",
+                        text = "Voice note. Press play below.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = InkSoft,
                         fontFamily = CatchSerif,
@@ -405,9 +405,9 @@ fun NoteDetailScreen(
         item(key = "footer_note") {
             Text(
                 text = if (aiState.isReady) {
-                    "Kept on this phone. The assistant only sees notes you send it."
+                    "Stored on this phone. The assistant only sees notes you’ve allowed it to read."
                 } else {
-                    "Kept on this phone. No account, no cloud."
+                    "Stored on this phone. There’s no account to sign into."
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -483,7 +483,7 @@ private fun AiWorkingCard(hasAudio: Boolean) {
                 )
                 Spacer(Modifier.size(2.dp))
                 Text(
-                    text = "You can leave this screen. It keeps going.",
+                    text = "You can leave this screen. It’ll keep going.",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkSoft,
                 )
@@ -601,7 +601,7 @@ private fun AiOfferCard(onClick: () -> Unit) {
                     )
                     Spacer(Modifier.size(2.dp))
                     Text(
-                        text = "A short gist, a few labels, and any next step you clearly stated. Your own words stay as they are.",
+                        text = "It’ll write a short gist, add a few labels, and pull out any next step you clearly stated. Your words stay untouched.",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkSoft,
                     )

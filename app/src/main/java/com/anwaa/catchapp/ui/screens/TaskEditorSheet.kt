@@ -344,9 +344,9 @@ fun TaskEditorSheet(
                             )
                             Text(
                                 text = if (waitingOn) {
-                                    "It lives under Waiting on, not Today’s three."
+                                    "It’ll move to Waiting on and stay out of Today’s three."
                                 } else {
-                                    "For things you’re waiting on from someone else."
+                                    "For things that depend on someone else."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Muted,
@@ -383,7 +383,7 @@ fun TaskEditorSheet(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "The date below becomes your follow-up date. A reminder will nudge you to check in.",
+                                text = "The date below becomes your follow-up date. If you turn on a reminder, Catch will remind you to check in.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkSoft,
                                 modifier = Modifier.padding(bottom = 4.dp),
@@ -433,9 +433,9 @@ fun TaskEditorSheet(
                                     dateChoice == DateChoice.NONE ->
                                         if (waitingOn) "Pick a follow-up day first" else "Pick a day first"
                                     !reminderOn ->
-                                        if (waitingOn) "No nudge. It will just sit in Waiting on." else "No nudge. It will just sit on its day."
+                                        if (waitingOn) "Without a reminder, it will just sit in Waiting on." else "Without a reminder, it will just sit on its day."
                                     else -> {
-                                        val verb = if (waitingOn) "Check in" else "Nudge me"
+                                        val verb = if (waitingOn) "Check in" else "Remind me"
                                         "$verb ${previewDay}at ${TimeUtils.formatMinuteOfDay(TimeUtils.localTime(previewRemindAt ?: 0L, zone).let { it.hour * 60 + it.minute }, is24Hour)}"
                                     }
                                 },
@@ -492,7 +492,7 @@ fun TaskEditorSheet(
                     if (reminderOn && dateChoice != DateChoice.NONE && !notificationsAllowed) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Notifications are off for Catch. Turn them on in Settings so this nudge can reach you.",
+                            text = "Notifications are off for Catch. Turn them on in Settings so this reminder can reach you.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkSoft,
                         )
