@@ -43,6 +43,7 @@ interface NoteDao {
         SELECT * FROM notes
         WHERE instr(lower(COALESCE(transcript, '')), lower(:query)) > 0
            OR instr(lower(COALESCE(gist, '')), lower(:query)) > 0
+           OR instr(lower(COALESCE(ocrText, '')), lower(:query)) > 0
            OR instr(lower(labels), lower(:query)) > 0
            OR instr(lower(title), lower(:query)) > 0
         ORDER BY createdAt DESC
@@ -53,6 +54,9 @@ interface NoteDao {
 
     @Query("UPDATE notes SET aiStatus = :status, aiError = :error, aiUpdatedAt = :timestamp WHERE id = :id")
     suspend fun updateAiStatus(id: Long, status: String, error: String?, timestamp: Long)
+
+    @Query("UPDATE notes SET isPrivate = :isPrivate, updatedAt = :timestamp WHERE id = :id")
+    suspend fun setPrivate(id: Long, isPrivate: Boolean, timestamp: Long)
 
     @Insert
     suspend fun insert(note: NoteEntity): Long

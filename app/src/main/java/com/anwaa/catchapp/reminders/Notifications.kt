@@ -15,11 +15,14 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.anwaa.catchapp.MainActivity
 import com.anwaa.catchapp.R
+import com.anwaa.catchapp.capture.CaptureModes
 import com.anwaa.catchapp.data.TaskEntity
 
 object Notifications {
     const val CHANNEL_REMINDERS = "catch_reminders"
     private const val CHANNEL_ID = CHANNEL_REMINDERS
+    private const val DAILY_BRIEF_ID = 9101
+    private const val EVENING_PROMPT_ID = 9102
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -104,6 +107,73 @@ object Notifications {
 
         return try {
             manager.notify(notificationId(task.id), notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    fun showDailyBrief(context: Context, tasks: List<TaskEntity>): Boolean {
+        if (!hasPermission(context)) return false
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return false
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPi = PendingIntent.getActivity(
+            context,
+            9101,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = if (tasks.isEmpty()) {
+            "Nothing picked yet. Open Catch to choose up to three for today."
+        } else {
+            tasks.joinToString(separator = "\n") { "• ${it.title}" }
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (tasks.isEmpty()) "Today’s three" else "Today’s three, ready when you are")
+            .setContentText(if (tasks.isEmpty()) "Nothing picked yet." else tasks.joinToString(" · ") { it.title })
+            .setColor(ContextCompat.getColor(context, R.color.moss))
+            .setContentIntent(contentPi)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .build()
+        return try {
+            manager.notify(DAILY_BRIEF_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    fun showEveningPrompt(context: Context): Boolean {
+        if (!hasPermission(context)) return false
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return false
+        val contentPi = PendingIntent.getActivity(
+            context,
+            9102,
+            MainActivity.captureIntent(context, CaptureModes.TEXT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Anything else on your mind?")
+            .setContentText("Drop it into Catch now, or leave it for tomorrow.")
+            .setColor(ContextCompat.getColor(context, R.color.moss))
+            .setContentIntent(contentPi)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        return try {
+            manager.notify(EVENING_PROMPT_ID, notification)
             true
         } catch (_: SecurityException) {
             false

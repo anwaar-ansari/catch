@@ -28,6 +28,10 @@ data class NoteEntity(
     val aiStatus: String = AiStatus.NONE,
     val aiError: String? = null,
     val aiUpdatedAt: Long? = null,
+    /** When true, the assistant must never read, transcribe, or tidy this note. */
+    val isPrivate: Boolean = false,
+    /** On-device text extracted from photo attachments. */
+    val ocrText: String? = null,
 )
 
 object AiStatus {
@@ -137,4 +141,6 @@ data class IncomingAttachment(
     val uri: android.net.Uri,
     val mimeType: String? = null,
     val displayName: String? = null,
+    /** Used for in-app recordings that already live in a local draft file. */
+    val localFile: java.io.File? = null,
 )

@@ -105,6 +105,7 @@ fun SourceTag(
     text: String,
     modifier: Modifier = Modifier,
     tone: TagTone = TagTone.Sage,
+    onClick: (() -> Unit)? = null,
 ) {
     val (bg, fg) = when (tone) {
         TagTone.Sage -> Sage to MossDark
@@ -112,12 +113,7 @@ fun SourceTag(
         TagTone.Terracotta -> TerracottaSoft to Terracotta
         TagTone.Paper -> PaperDeep to InkSoft
     }
-    Surface(
-        modifier = modifier,
-        color = bg,
-        contentColor = fg,
-        shape = RoundedCornerShape(50),
-    ) {
+    val label: @Composable () -> Unit = {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -125,6 +121,24 @@ fun SourceTag(
             fontWeight = FontWeight.Bold,
             color = fg,
             maxLines = 1,
+        )
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            color = bg,
+            contentColor = fg,
+            shape = RoundedCornerShape(50),
+            content = label,
+        )
+    } else {
+        Surface(
+            modifier = modifier,
+            color = bg,
+            contentColor = fg,
+            shape = RoundedCornerShape(50),
+            content = label,
         )
     }
 }

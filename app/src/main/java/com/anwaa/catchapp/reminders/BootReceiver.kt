@@ -15,6 +15,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 CatchApp.instance.repository.rescheduleAllReminders()
+                DailyPromptScheduler.rescheduleAll(context.applicationContext, CatchApp.instance.prefs)
             } finally {
                 pendingResult.finish()
             }

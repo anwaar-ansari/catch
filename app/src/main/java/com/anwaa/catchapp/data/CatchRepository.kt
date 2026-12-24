@@ -1,6 +1,7 @@
 package com.anwaa.catchapp.data
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.room.withTransaction
 import com.anwaa.catchapp.ai.AiClient
@@ -9,13 +10,20 @@ import com.anwaa.catchapp.ai.AiException
 import com.anwaa.catchapp.ai.AiSettingsStore
 import com.anwaa.catchapp.ai.AiTaskCandidate
 import com.anwaa.catchapp.ai.AiWorkScheduler
+import com.anwaa.catchapp.ai.OcrScheduler
 import com.anwaa.catchapp.reminders.Notifications
 import com.anwaa.catchapp.reminders.ReminderScheduler
 import com.anwaa.catchapp.util.QuietHours
 import com.anwaa.catchapp.util.SearchQuery
 import com.anwaa.catchapp.util.TimeUtils
 import com.anwaa.catchapp.util.TitleUtils
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -71,8 +79,10 @@ class CatchRepository(
         val now = System.currentTimeMillis()
         val adjustedRemind = adjustReminder(remindAt, now)
         val aiConfig = aiSettings.load()
-        val autoAi = aiConfig.isUsable && aiConfig.autoProcess &&
-            (trimmed.isNotBlank() || stored.any { it.kind == AttachmentKind.AUDIO })
+        val hasAudio = stored.any { it.kind == AttachmentKind.AUDIO }
+        val hasImage = stored.any { it.kind == AttachmentKind.IMAGE }
+        // Photo notes wait for on-device OCR first; the OCR worker queues the AI pass afterwards.
+        val autoAi = aiConfig.isUsable && aiConfig.autoProcess && !hasImage && (trimmed.isNotBlank() || hasAudio)
         var createdTask: TaskEntity? = null
 
         val noteId = db.withTransaction {
@@ -124,6 +134,7 @@ class CatchRepository(
         }
         createdTask?.let { syncReminder(it) }
         if (autoAi) AiWorkScheduler.enqueue(context, noteId)
+        if (hasImage) OcrScheduler.enqueue(context, noteId)
         return noteId
     }
 
@@ -150,6 +161,7 @@ class CatchRepository(
 
     suspend fun deleteNote(noteId: Long) {
         AiWorkScheduler.cancel(context, noteId)
+        OcrScheduler.cancel(context, noteId)
         val attachments = attachmentDao.getForNote(noteId)
         db.withTransaction {
             noteDao.delete(noteId)
@@ -210,9 +222,9 @@ class CatchRepository(
         return adjusted
     }
 
-    suspend fun completeTask(taskId: Long) {
-        val task = taskDao.getById(taskId) ?: return
-        if (task.status == TaskStatus.DONE) return
+    suspend fun completeTask(taskId: Long): CompletionUndo? {
+        val task = taskDao.getById(taskId) ?: return null
+        if (task.status == TaskStatus.DONE) return null
         val now = System.currentTimeMillis()
         var nextTask: TaskEntity? = null
         db.withTransaction {
@@ -246,6 +258,80 @@ class CatchRepository(
         ReminderScheduler.cancel(context, taskId)
         Notifications.cancel(context, taskId)
         nextTask?.let { syncReminder(it) }
+        return CompletionUndo(completedTask = task, nextTaskId = nextTask?.id)
+    }
+
+    suspend fun undoCompleteTask(undo: CompletionUndo) {
+        undo.nextTaskId?.let { nextId ->
+            ReminderScheduler.cancel(context, nextId)
+            Notifications.cancel(context, nextId)
+            taskDao.delete(nextId)
+        }
+        val current = taskDao.getById(undo.completedTask.id) ?: return
+        val today = TimeUtils.todayKey()
+        val restoreFocus = if (
+            !undo.completedTask.waitingOn &&
+            undo.completedTask.focusDate == today &&
+            taskDao.countFocus(today) < MAX_FOCUS
+        ) {
+            today
+        } else {
+            null
+        }
+        val restored = current.copy(
+            status = TaskStatus.OPEN,
+            completedAt = null,
+            focusDate = restoreFocus,
+            updatedAt = System.currentTimeMillis(),
+        )
+        taskDao.update(restored)
+        syncReminder(restored)
+    }
+
+    suspend fun postponeNotToday(taskId: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val tomorrow = today.plusDays(1)
+        val due = task.dueAt
+        val newDue = if (due != null && !TimeUtils.localDate(due, zone).isAfter(today)) {
+            val time = TimeUtils.localTime(due, zone)
+            TimeUtils.at(tomorrow, time.hour, time.minute, zone)
+        } else {
+            due
+        }
+        val remind = task.remindAt
+        val newRemind = if (remind != null && !TimeUtils.localDate(remind, zone).isAfter(today)) {
+            val time = TimeUtils.localTime(remind, zone)
+            adjustReminder(TimeUtils.at(tomorrow, time.hour, time.minute, zone), now)
+        } else {
+            remind
+        }
+        val updated = task.copy(dueAt = newDue, remindAt = newRemind, focusDate = null, updatedAt = now)
+        taskDao.update(updated)
+        syncReminder(updated)
+    }
+
+    suspend fun postponeToWeekend(taskId: Long) {
+        val task = taskDao.getById(taskId) ?: return
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val weekendDate = when (today.dayOfWeek) {
+            java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY -> today
+            else -> today.plusDays((java.time.DayOfWeek.SATURDAY.value - today.dayOfWeek.value).toLong())
+        }
+        val dueAt = TimeUtils.at(weekendDate, 9, 0, zone)
+        val remindAt = if (task.remindAt != null) {
+            val anchor = if (weekendDate == today) TimeUtils.nextDefaultReminder(today, now, zone) else dueAt
+            adjustReminder(anchor, now)
+        } else {
+            null
+        }
+        val updated = task.copy(dueAt = dueAt, remindAt = remindAt, focusDate = null, updatedAt = now)
+        taskDao.update(updated)
+        syncReminder(updated)
     }
 
     suspend fun reopenTask(taskId: Long) {
@@ -329,10 +415,31 @@ class CatchRepository(
         return SearchResults(notes = notes, tasks = tasks)
     }
 
+    suspend fun setNotePrivate(noteId: Long, isPrivate: Boolean) {
+        val existing = noteDao.getById(noteId) ?: return
+        val now = System.currentTimeMillis()
+        if (isPrivate) {
+            AiWorkScheduler.cancel(context, noteId)
+            OcrScheduler.cancel(context, noteId)
+            val wasWorking = existing.aiStatus == AiStatus.PENDING || existing.aiStatus == AiStatus.PROCESSING
+            noteDao.update(
+                existing.copy(
+                    isPrivate = true,
+                    aiStatus = if (wasWorking) AiStatus.NONE else existing.aiStatus,
+                    aiError = if (wasWorking) null else existing.aiError,
+                    updatedAt = now,
+                )
+            )
+        } else {
+            noteDao.update(existing.copy(isPrivate = false, updatedAt = now))
+        }
+    }
+
     suspend fun queueAiProcessing(noteId: Long): Boolean {
         val config = aiSettings.load()
         if (!config.isUsable) return false
-        if (noteDao.getById(noteId) == null) return false
+        val note = noteDao.getById(noteId) ?: return false
+        if (note.isPrivate) return false
         noteDao.updateAiStatus(noteId, AiStatus.PENDING, null, System.currentTimeMillis())
         AiWorkScheduler.enqueue(context, noteId, replace = true)
         return true
@@ -345,6 +452,10 @@ class CatchRepository(
     suspend fun processNote(noteId: Long) {
         val config = aiSettings.load()
         val note = noteDao.getById(noteId) ?: return
+        if (note.isPrivate) {
+            noteDao.updateAiStatus(noteId, AiStatus.NONE, null, System.currentTimeMillis())
+            return
+        }
         if (!config.isUsable) {
             noteDao.updateAiStatus(
                 noteId,
@@ -356,8 +467,14 @@ class CatchRepository(
         }
         noteDao.updateAiStatus(noteId, AiStatus.PROCESSING, null, System.currentTimeMillis())
         try {
-            val audioAttachments = attachmentDao.getForNote(noteId).filter { it.kind == AttachmentKind.AUDIO }
-            var transcript = note.transcript?.takeIf { it.isNotBlank() }
+            var workingNote = noteDao.getById(noteId) ?: note
+            val allAttachments = attachmentDao.getForNote(noteId)
+            if (allAttachments.any { it.kind == AttachmentKind.IMAGE } && workingNote.ocrText.isNullOrBlank()) {
+                extractPhotoTextInternal(noteId, thenQueueAi = false)
+                workingNote = noteDao.getById(noteId) ?: workingNote
+            }
+            val audioAttachments = allAttachments.filter { it.kind == AttachmentKind.AUDIO }
+            var transcript = workingNote.transcript?.takeIf { it.isNotBlank() }
             if (transcript == null && audioAttachments.isNotEmpty()) {
                 if (config.canTranscribe) {
                     val pieces = mutableListOf<String>()
@@ -373,20 +490,21 @@ class CatchRepository(
                         if (text.isNotBlank()) pieces += text
                     }
                     if (pieces.isNotEmpty()) transcript = pieces.joinToString("\n\n")
-                } else if (note.body.isBlank()) {
+                } else if (workingNote.body.isBlank()) {
                     throw AiException("Add a transcription model in Settings to read voice notes.")
                 }
             }
 
-            if (note.body.isBlank() && transcript.isNullOrBlank()) {
-                throw AiException("There's no text to tidy yet. Add a few words or a voice note first.")
+            if (workingNote.body.isBlank() && transcript.isNullOrBlank() && workingNote.ocrText.isNullOrBlank()) {
+                throw AiException("There's no text to tidy yet. Add a few words, a photo with text, or a voice note.")
             }
 
             val analysis = aiClient.analyze(
                 config = config,
-                text = note.body,
+                text = workingNote.body,
                 transcript = transcript,
-                source = note.source,
+                source = workingNote.source,
+                photoText = workingNote.ocrText,
             )
             val now = System.currentTimeMillis()
             val latest = noteDao.getById(noteId) ?: note
@@ -439,6 +557,78 @@ class CatchRepository(
                 System.currentTimeMillis(),
             )
         }
+    }
+
+    suspend fun extractPhotoText(noteId: Long) {
+        extractPhotoTextInternal(noteId, thenQueueAi = true)
+    }
+
+    private suspend fun extractPhotoTextInternal(noteId: Long, thenQueueAi: Boolean): String? = withContext(Dispatchers.IO) {
+        val note = noteDao.getById(noteId) ?: return@withContext null
+        if (note.isPrivate) return@withContext null
+        val images = attachmentDao.getForNote(noteId).filter { it.kind == AttachmentKind.IMAGE }
+        if (images.isEmpty()) return@withContext null
+
+        val pieces = mutableListOf<String>()
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            for (attachment in images) {
+                val file = AttachmentStore.file(context, attachment.localPath)
+                if (!file.exists()) continue
+                val bitmap = decodeBitmapForOcr(file) ?: continue
+                try {
+                    val result = recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
+                    val text = result.text.trim()
+                    if (text.isNotBlank()) pieces += text
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } catch (_: Exception) {
+            // OCR failures should never block capture or the rest of the assistant.
+        } finally {
+            runCatching { recognizer.close() }
+        }
+
+        val combined = pieces.joinToString("\n\n").trim().ifBlank { null }
+        val latest = noteDao.getById(noteId) ?: note
+        if (latest.isPrivate) return@withContext null
+        if (combined != null) {
+            val ocrTitle = if (latest.body.isBlank() && latest.aiStatus != AiStatus.DONE) {
+                TitleUtils.deriveTitle(combined, latest.title)
+            } else {
+                latest.title
+            }
+            noteDao.update(
+                latest.copy(
+                    title = ocrTitle,
+                    ocrText = combined,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
+        }
+        if (thenQueueAi) {
+            val config = aiSettings.load()
+            val updated = noteDao.getById(noteId) ?: latest
+            if (config.isUsable && config.autoProcess && !updated.isPrivate &&
+                (updated.body.isNotBlank() || combined != null)
+            ) {
+                noteDao.updateAiStatus(noteId, AiStatus.PENDING, null, System.currentTimeMillis())
+                AiWorkScheduler.enqueue(context, noteId)
+            }
+        }
+        combined
+    }
+
+    private fun decodeBitmapForOcr(file: java.io.File): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDimension / sample > 2400) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return runCatching { BitmapFactory.decodeFile(file.absolutePath, options) }.getOrNull()
     }
 
     suspend fun breakDownTask(title: String, notes: String): List<String> {
@@ -498,25 +688,29 @@ class CatchRepository(
         }
     }
 
-    suspend fun exportBackup(uri: Uri): Int {
-        val count = BackupManager.export(context, db, uri)
+    suspend fun importKeep(uri: Uri): Int = KeepImporter.import(context, db, uri)
+
+    suspend fun exportBackup(uri: Uri, passphrase: String? = null): Int {
+        val count = BackupManager.export(context, db, uri, passphrase)
         prefs.lastBackupAt = System.currentTimeMillis()
         return count
     }
 
-    suspend fun importBackup(uri: Uri): Int {
+    suspend fun importBackup(uri: Uri, passphrase: String? = null): Int {
         AiWorkScheduler.cancelAll(context)
+        OcrScheduler.cancelAll(context)
         taskDao.getAll().forEach {
             ReminderScheduler.cancel(context, it.id)
             Notifications.cancel(context, it.id)
         }
-        val count = BackupManager.import(context, db, prefs, uri)
+        val count = BackupManager.import(context, db, prefs, uri, passphrase)
         rescheduleAllReminders()
         return count
     }
 
     suspend fun clearAllData() {
         AiWorkScheduler.cancelAll(context)
+        OcrScheduler.cancelAll(context)
         val tasks = taskDao.getAll()
         tasks.forEach {
             ReminderScheduler.cancel(context, it.id)
@@ -673,4 +867,9 @@ class CatchRepository(
 data class SearchResults(
     val notes: List<NoteEntity>,
     val tasks: List<TaskEntity>,
+)
+
+data class CompletionUndo(
+    val completedTask: TaskEntity,
+    val nextTaskId: Long?,
 )

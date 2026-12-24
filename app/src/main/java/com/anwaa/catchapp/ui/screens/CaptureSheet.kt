@@ -2,13 +2,17 @@ package com.anwaa.catchapp.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardVoice
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,8 +48,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,8 +83,11 @@ import com.anwaa.catchapp.ui.theme.PaperDeep
 import com.anwaa.catchapp.ui.theme.Sage
 import com.anwaa.catchapp.ui.theme.White
 import com.anwaa.catchapp.util.TimeUtils
+import kotlinx.coroutines.delay
+import java.io.File
 import java.time.LocalDate
 import java.util.Locale
+import java.util.UUID
 
 private enum class DueChoice { TODAY, TOMORROW, NONE }
 
@@ -110,6 +120,105 @@ fun CaptureSheet(
             runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
         } else {
             notificationsAllowed = Notifications.hasPermission(context)
+        }
+    }
+
+    var recordedFile by remember { mutableStateOf<File?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+
+    fun startRecording() {
+        if (isRecording) return
+        runCatching {
+            val dir = File(context.cacheDir, "voice_drafts").apply { mkdirs() }
+            val file = File(dir, "voice_${UUID.randomUUID()}.m4a")
+            val newRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            newRecorder.setAudioEncodingBitRate(128_000)
+            newRecorder.setAudioSamplingRate(44_100)
+            newRecorder.setOutputFile(file.absolutePath)
+            newRecorder.prepare()
+            newRecorder.start()
+            recorder = newRecorder
+            recordingFile = file
+            recordedFile = null
+            recordingSeconds = 0
+            isRecording = true
+            voiceNotice = null
+        }.onFailure {
+            runCatching { recorder?.release() }
+            recorder = null
+            isRecording = false
+            recordingFile?.delete()
+            recordingFile = null
+            voiceNotice = "Couldn’t start recording. Check that no other app is using the microphone."
+        }
+    }
+
+    fun stopRecording() {
+        if (!isRecording) return
+        val active = recorder
+        val file = recordingFile
+        recorder = null
+        isRecording = false
+        val stoppedCleanly = runCatching { active?.stop() }.isSuccess
+        runCatching { active?.release() }
+        if (stoppedCleanly && file != null && file.exists() && file.length() > 0L) {
+            recordedFile = file
+        } else {
+            file?.delete()
+            recordingFile = null
+            voiceNotice = "That recording was too short to keep. Try holding on a little longer."
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startRecording()
+        } else {
+            voiceNotice = "Microphone access is off, so Catch can’t record a voice note. Voice typing can still work without it."
+        }
+    }
+
+    fun requestRecording() {
+        if (isRecording) {
+            stopRecording()
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startRecording()
+        } else {
+            runCatching { audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                .onFailure { voiceNotice = "Microphone access isn’t available on this phone." }
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            recordingSeconds = 0
+            while (isRecording) {
+                delay(1_000L)
+                recordingSeconds += 1
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
         }
     }
 
@@ -156,7 +265,7 @@ fun CaptureSheet(
         if (!didAutoLaunch) {
             didAutoLaunch = true
             when (initialMode) {
-                CaptureModes.VOICE -> startSpeech()
+                CaptureModes.VOICE -> requestRecording()
                 CaptureModes.PHOTO -> pickPhoto()
             }
         }
@@ -177,7 +286,7 @@ fun CaptureSheet(
         val previewDate = TimeUtils.localDate(preview)
         if (previewDate == dueDate) "" else TimeUtils.formatDayLabel(preview, includeWeekdayWithinWeek = false).lowercase() + " "
     }.orEmpty()
-    val canSave = body.isNotBlank() || photoUri != null
+    val canSave = body.isNotBlank() || photoUri != null || recordedFile != null
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -233,13 +342,18 @@ fun CaptureSheet(
                             )
                         }
                         IconButton(
-                            onClick = { startSpeech() },
+                            onClick = { requestRecording() },
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(Sage),
+                                .background(if (isRecording) Moss else Sage),
                         ) {
-                            Icon(Icons.Rounded.Mic, contentDescription = "Voice typing", tint = Moss, modifier = Modifier.size(21.dp))
+                            Icon(
+                                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = if (isRecording) "Stop recording" else "Record a voice note",
+                                tint = if (isRecording) White else Moss,
+                                modifier = Modifier.size(21.dp),
+                            )
                         }
                     }
                     Row(
@@ -247,6 +361,21 @@ fun CaptureSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Surface(
+                            onClick = { startSpeech() },
+                            shape = RoundedCornerShape(50),
+                            color = PaperDeep,
+                            contentColor = InkSoft,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Rounded.KeyboardVoice, contentDescription = null, modifier = Modifier.size(15.dp), tint = InkSoft)
+                                Text("Voice typing", style = MaterialTheme.typography.labelSmall, color = InkSoft)
+                            }
+                        }
                         Surface(
                             onClick = { pickPhoto() },
                             shape = RoundedCornerShape(50),
@@ -262,22 +391,93 @@ fun CaptureSheet(
                                 Text("Add photo", style = MaterialTheme.typography.labelSmall, color = InkSoft)
                             }
                         }
-                        if (photoUri != null) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Sage,
-                                contentColor = Moss,
+                    }
+                    if (isRecording) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Sage,
+                            contentColor = Moss,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 11.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Moss),
+                                )
+                                Text(
+                                    text = "Recording · ${formatRecordDuration(recordingSeconds)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Moss,
+                                )
+                            }
+                        }
+                    }
+                    if (recordedFile != null && !isRecording) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Sage,
+                            contentColor = Moss,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 11.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Voice note attached · ${formatRecordDuration(recordingSeconds)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Moss,
+                                )
+                                IconButton(
+                                    onClick = {
+                                        recordedFile?.delete()
+                                        recordedFile = null
+                                        recordingFile = null
+                                    },
+                                    modifier = Modifier.size(30.dp),
                                 ) {
-                                    Text("Photo attached", style = MaterialTheme.typography.labelSmall, color = Moss)
-                                    IconButton(
-                                        onClick = { photoUri = null },
-                                        modifier = Modifier.size(30.dp),
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove voice note", tint = Moss, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        }
+                    }
+                    if (photoUri != null || isRecording) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (isRecording) {
+                                Text(
+                                    text = "Tap the square to stop.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Muted,
+                                )
+                            }
+                            if (photoUri != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Sage,
+                                    contentColor = Moss,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 11.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Moss, modifier = Modifier.size(15.dp))
+                                        Text("Photo attached", style = MaterialTheme.typography.labelSmall, color = Moss)
+                                        IconButton(
+                                            onClick = { photoUri = null },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove photo", tint = Moss, modifier = Modifier.size(15.dp))
+                                        }
                                     }
                                 }
                             }
@@ -388,17 +588,27 @@ fun CaptureSheet(
                         else -> TimeUtils.at(dueDate, 9, 0)
                     }
                     val remindAt = if (asTask && reminderOn && dueDate != null) reminderPreview else null
-                    val attachment = photoUri?.let { uri ->
+                    val photoAttachment = photoUri?.let { uri ->
                         IncomingAttachment(
                             uri = uri,
                             mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: "image/*",
                         )
                     }
+                    val audioAttachment = recordedFile
+                        ?.takeIf { it.exists() && it.length() > 0L }
+                        ?.let { file ->
+                            IncomingAttachment(
+                                uri = Uri.fromFile(file),
+                                mimeType = "audio/mp4",
+                                displayName = "Voice note.m4a",
+                                localFile = file,
+                            )
+                        }
                     onSave(
                         CaptureDraft(
                             body = body.trim(),
-                            source = source,
-                            incomingAttachments = listOfNotNull(attachment),
+                            source = if (audioAttachment != null) "Voice" else source,
+                            incomingAttachments = listOfNotNull(photoAttachment, audioAttachment),
                             asTask = asTask,
                             dueAt = dueAt,
                             remindAt = remindAt,
@@ -422,6 +632,8 @@ fun CaptureSheet(
         }
     }
 }
+
+private fun formatRecordDuration(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)
 
 @Composable
 private fun CaptureModeToggle(

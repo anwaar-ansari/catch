@@ -118,6 +118,15 @@ Privacy is part of the visual language too: the Settings card explains exactly w
 - **Waiting on** reuses the standard task editor card style: an optional “Who or what?” field expands inside a lime-tinted card. The date section relabels to FOLLOW UP and the reminder title becomes “Remind me to follow up”. In Tasks, waiting items sit under a separate WAITING ON heading with an hourglass meta line, so they never mix with things you can do right now.
 - **Today’s three widget** mirrors the Today card: paper background, serif heading, empty check circles, bold task titles, soft metadata. A tap on the circle completes; a tap on the row opens the task; the empty state is a calm invitation rather than three empty checkboxes in the preview.
 
+## v0.4: trust, voice, and the rest of the day
+
+- **Voice note** is the primary mic button in capture: sage circle while idle, moss with a stop square while recording, a sage “Recording · 0:12” chip and plain “Tap the square to stop” helper. Voice typing moves to a small pill beside Add photo. An attached recording gets its own sage chip with a remove button.
+- **Keep private** is a single calm card below the note title: lock in a sage circle, plain description, moss switch. On, it becomes lime-tinted with “The assistant won’t read, transcribe, or tidy it.” A Private tag appears alongside the source.
+- **Text from photo** uses the same paper-deep transcript-style card with a TEXT FROM PHOTO label; on-device OCR also seeds the title and Inbox preview when the note had no body text.
+- **Daily rhythm** and **Calendar** live as separate Settings sections with plain switches and the same QuietHoursRow time picker. Calendar uses an Allow pill and an On tag, never a toggle that pretends to control system permission.
+- **Backup encryption** is an optional passphrase in the existing export/restore dialogs; “No encryption” is still one tap away. Google Keep import is a second outlined button under Restore.
+- **Snooze shortcuts** are plain chips (“Not today”, “This weekend”) under the task action pills; completion and archive undo use the existing dark snackbar with a single Undo action.
+
 ## What not to do
 
 - Do not add streak counters, scores, red badges, or "inbox zero" language.

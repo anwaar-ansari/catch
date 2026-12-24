@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +73,18 @@ fun CatchRoot(
         viewModel.messages.collect { message ->
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.undoRequests.collect { request ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = request.message,
+                actionLabel = request.actionLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) request.onUndo()
         }
     }
 
@@ -169,6 +183,14 @@ fun CatchRoot(
                     noteId = noteId,
                     onBack = { navController.popBackStack() },
                     onOpenTask = { taskId -> viewModel.openTaskEditor(taskId) },
+                    onSearchLabel = { label ->
+                        viewModel.setSearchQuery(label)
+                        navController.navigate("search") {
+                            popUpTo("today") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
             composable("settings") {
@@ -214,6 +236,8 @@ fun CatchRoot(
                 viewModel.breakDownTask(title, notes, callback)
             },
             onStartFocus = { task -> viewModel.startFocusSession(task.id) },
+            onPostponeNotToday = { request.task?.let { viewModel.postponeTask(it.id, toWeekend = false) } },
+            onPostponeWeekend = { request.task?.let { viewModel.postponeTask(it.id, toWeekend = true) } },
         )
     }
 

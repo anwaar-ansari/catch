@@ -105,6 +105,8 @@ fun TaskEditorSheet(
     aiReady: Boolean = false,
     onBreakDown: (String, String, (List<String>?) -> Unit) -> Unit = { _, _, callback -> callback(null) },
     onStartFocus: ((TaskEntity) -> Unit)? = null,
+    onPostponeNotToday: (() -> Unit)? = null,
+    onPostponeWeekend: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -323,6 +325,29 @@ fun TaskEditorSheet(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (existing != null && existing.status == "OPEN" && !waitingOn &&
+                (onPostponeNotToday != null || onPostponeWeekend != null)
+            ) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Push it:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Muted,
+                    )
+                    if (onPostponeNotToday != null) {
+                        PillChip("Not today", selected = false, onClick = onPostponeNotToday)
+                    }
+                    if (onPostponeWeekend != null) {
+                        PillChip("This weekend", selected = false, onClick = onPostponeWeekend)
                     }
                 }
             }

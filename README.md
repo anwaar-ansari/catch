@@ -2,24 +2,29 @@
 
 A private, local-first Android app for catching notes and turning the important ones into small next steps. Built for one person. There are no accounts or folders, and nothing turns red when you miss a day.
 
-Working title: **Catch**. Current version: **0.3.1**.
+Working title: **Catch**. Current version: **0.4.0**.
 
-## What works now (v0.3.1)
+## What works now (v0.4)
 
 - **Android app** in Kotlin + Jetpack Compose (Material 3), min SDK 26, target/compile SDK 36.
-- **Capture sheet** with text, voice typing via Android's system recognizer, photo attachment, "Just a note" or "Note + task", quick Today/Tomorrow date and optional reminder.
+- **Capture sheet** with text, **in-app voice recording** (M4A, hold/tap to record, saved as a voice note, transcribed by the assistant when enabled), voice typing via Android’s system recognizer, photo attachment, "Just a note" or "Note + task", quick Today/Tomorrow date and optional reminder.
+- **On-device photo OCR**: image captures are read on the phone with ML Kit text recognition, even when the assistant is off. Extracted text shows under TEXT FROM PHOTO, is searchable, and feeds the assistant when tidy-up is on.
+- **Keep private**: a per-note switch that blocks the assistant from reading, transcribing, or tidying that note. Any pending job is cancelled; existing assistant output is hidden while private.
 - **WhatsApp / Android share target**: share a message, image, or audio file from WhatsApp (or any app) into Catch. It copies the content locally, shows "Saved to Catch", and returns you to WhatsApp. No WhatsApp bot, no ban risk.
 - **Home-screen widgets**:
   - Capture widget with Type / Talk / Photo, plus a **Quick Settings tile**.
   - **Today’s three widget** (`Catch · Today’s three`): shows up to three chosen tasks with one-tap check-off; tap a task row to open it in Catch; updates automatically when tasks change. Empty state opens Catch to choose.
-- **Today** with the "Today's three" focus card, Also today, a collapsed "Still here" section for older tasks, and one resurfaced note. No red overdue styling.
+- **Today** with the "Today's three" focus card, Also today, a collapsed "Still here" section for older tasks, an optional read-only calendar glance, and one resurfaced note. No red overdue styling.
+- **Calendar glance**: with READ_CALENDAR permission, Today shows up to four of today’s events. Catch only reads the calendar and never adds or edits events. Permission is requested in Settings → Calendar.
+- **Daily rhythm**: optional **Morning brief** (a reminder with Today’s three) and **Evening brain dump** (one nudge to empty your head before bed), each with its own time. Both are off by default.
 - **Focus timer (new in 0.3)**: on any open task tap **Start for 5 minutes**. The sheet offers 2 / 5 / 10 minute durations, a countdown ring, pause/resume, a haptic finished state (“That’s 5 minutes you gave it.”), Keep going, Mark task done, and Stop timer / Stop here. You can stop whenever you need to.
 - **Waiting on follow-ups (new in 0.3)**: flip **Waiting on someone?** in a task to move it out of Today’s three, the focus picker, and the Today widget. Add an optional “Who or what?” label (e.g. “Sam · budget numbers”). The normal date and reminder fields become the follow-up date and check-in nudge. Waiting items live under **WAITING ON** on the Tasks tab; if the follow-up date arrives they also show in **Also today** / **Still here** on Today. Their notification is prefixed “Follow up ·” and mentions who you’re checking in with.
 - **Inbox** with all active notes, source tags, attachment indicators, and a "Tidying…" marker while the assistant works.
-- **Tasks** grouped into Still here / Today / Upcoming / Anytime, plus Done tab.
+- **Tasks** grouped into Still here / Today / Upcoming / Anytime plus Waiting on, plus a Done tab.
+- **Quick postpone and undo**: existing tasks get “Not today” and “This weekend” shortcuts in the editor. Archiving a note or completing a task shows an Undo action in the snackbar (including repeating tasks, where Undo removes the newly spawned next copy).
 - **Local reminders** using AlarmManager + notification actions (Done / Snooze 1h / Tomorrow), exact-alarm handling, boot rescheduling, and quiet hours.
 - **Note detail** with raw text, an assistant gist + labels, transcript, inline image previews, audio playback for shared voice notes, linked tasks, edit, archive/restore, delete.
-- **Search** across note titles and bodies (SQLite FTS4 with prefix matching + stop-word cleanup) plus transcript, gist, labels, and task titles.
+- **Search** across note titles and bodies (SQLite FTS4 with prefix matching + stop-word cleanup) plus transcript, OCR text, gist, labels, and task titles. Assistant label chips on a note are tappable and open Search for that label.
 - **Task editor** with date picker, custom reminder time, recurrence (daily / weekdays / weekly; completing a repeating task creates the next one), "Pick for today", and **Break it down into tiny steps** when the assistant is enabled.
 - **Smart assistant (new in 0.2)**:
   - Bring your own OpenAI-compatible provider. Defaults: `https://api.openai.com/v1`, tidy-up model `gpt-4o-mini`, transcription model `whisper-1`. Base URL, API key, and both model names are editable in Settings.
@@ -29,7 +34,9 @@ Working title: **Catch**. Current version: **0.3.1**.
   - **Break it down**: in the task editor, three tiny concrete steps are generated and appended to the detail field as a "Small steps" list. They stay editable.
   - Notes show a calm pending state, a readable error with "Try again", or the finished gist card with a "Tidy again" option. The user's own title/body and audio are never overwritten.
   - If the assistant is off or no key is configured, every other feature works unchanged and no network request is made.
-- **Backup**: export/restore a single zip containing `backup.json` (notes, tasks, AI fields, waiting-on fields, attachment metadata) + attachments. Restore replaces local data. Assistant settings stay device-local and are not part of the backup. Backup format v3 reads v1–v3.
+- **Backup**: export/restore a single zip containing `backup.json` (notes, tasks, AI fields, waiting-on fields, OCR text, privacy flag, attachment metadata) + attachments. Restore replaces local data. Assistant settings stay device-local and are not part of the backup. Backup format v4 reads v1–v4. Export can optionally encrypt the zip with a passphrase (PBKDF2-HMAC-SHA256 + AES-256-GCM); export without a passphrase to keep a plain, inspectable zip.
+- **Google Keep import**: import text notes from a Google Takeout Keep zip (title, body, checklists). Photos and drawings are not imported.
+- **Signed release build**: `dist\Catch-0.4.0-release.apk`, signed with a personal release key kept outside git.
 - **Privacy defaults**: app sandbox storage, no Catch server, no analytics, `allowBackup=false`.
 
 ## Using the assistant
@@ -49,8 +56,10 @@ If something fails, the note detail shows a short reason (bad key, missing model
 - **Assistant needs a provider and API key.** I cannot supply a real key; local development and the on-device smoke test use `tools/mock_openai_server.py` (see below). The unit tests exercise the client against a MockWebServer, and the emulator flow was exercised against the mock.
 - **OpenAI-compatible chat + audio APIs only.** Providers must accept `POST /chat/completions` with `response_format: {"type":"json_object"}` and `POST /audio/transcriptions` with multipart fields `file`, `model`, and `response_format`. No Anthropic-native, Gemini-native, or on-device Whisper adapter yet.
 - **One phone only.** No sync, no backend, no account.
-- **No OCR yet.** Photo-only captures are stored, but the assistant needs some text or a voice note to tidy them.
-- **Share-from-WhatsApp voice notes depends on WhatsApp exposing an audio file to Android's share sheet.** Text, photos, and documents are reliable. Test with your WhatsApp version; if a voice note arrives as an unreadable file, use in-app voice typing/recording instead.
+- **No fully offline LLM or offline transcription.** OCR runs on-device; the assistant’s tidy-up and voice-note transcription still use your configured OpenAI-compatible provider. In-app voice recording needs no network; only transcription/tidy-up does.
+- **Google Keep import is text-only** and expects the Keep zip from Google Takeout. Samsung Notes import is not included. Calendar glance is read-only and depends on Android’s calendar provider.
+- **Share-from-WhatsApp voice notes depends on WhatsApp exposing an audio file to Android's share sheet.** Text, photos, and documents are reliable. Test with your WhatsApp version; if a voice note arrives as an unreadable file, use in-app voice recording instead.
+- **Debug vs release signatures differ.** Switching from the debug APK to the release APK requires exporting a backup, uninstalling the debug build, installing the release, and restoring. Keep `keystore\catch-release.jks` and `keystore.properties` safe: future updates must be signed with the same key.
 - **Task editor recurrence + reminder behavior**: after a reminder fires, the reminder time is cleared (so it does not re-fire after reboot); the due date remains. Repeating tasks create a fresh open copy when completed.
 - **No Play Store packaging** yet; this is a personal sideload build. Debug builds allow cleartext HTTP only for `10.0.2.2`, `localhost`, and `127.0.0.1` so the emulator can reach the local mock; release builds keep cleartext blocked.
 
@@ -61,17 +70,18 @@ Catch/
   app/src/main/java/com/anwaa/catchapp/
     CatchApp.kt                 Application: DB, prefs, AI settings/client, repository, notification channels
     MainActivity.kt             Single-activity Compose host + intent extras for widget/tile/notifications
-    ai/                         AiConfig, AiClient (OkHttp + structured JSON), settings, Keystore, WorkManager
-    data/                       Room entities, DAOs, migrations, repository, prefs, attachments, backup
-    reminders/                  AlarmManager scheduler, broadcast receivers, notifications
+    ai/                         AiClient, AiConfig, Keystore settings, AiWorker, OcrWorker (ML Kit)
+    data/                       Room entities, DAOs, migrations, repository, prefs, attachments, BackupCrypto, KeepImporter
+    reminders/                  Reminder scheduler, DailyPromptScheduler/receiver, notifications
     capture/                    Android share target + capture mode constants
     widget/                     Capture + Today widgets, Quick Settings TileService
-    ui/                         CatchRoot navigation, CatchViewModel, components, screens (incl. FocusTimerSheet), theme
-    util/                       Time, recurrence, quiet hours, search query, title helpers
+    ui/                         CatchRoot navigation, CatchViewModel, components, screens (FocusTimerSheet, CaptureSheet), theme
+    util/                       Time, recurrence, quiet hours, search query, title helpers, CalendarGlance
   app/src/debug/                Debug-only network security config for the local mock assistant
   app/src/main/res/             Fonts, icons, widget layout, themes, strings
-  app/src/test/                 19 unit tests: dates/recurrence/quiet hours/search + AI parser/client
+  app/src/test/                 24 unit tests: dates/recurrence/quiet hours/search, AI parser/client, Keep parser, backup crypto
   tools/mock_openai_server.py   Local mock assistant for development (not used in production)
+  keystore/, keystore.properties  Personal release signing material (gitignored; back these up)
   DESIGN.md                     Inspo study, palette, type, voice, screen inventory
 ```
 
@@ -81,11 +91,13 @@ Requirements: JDK 17+, Android SDK platform 36 + build-tools (set in `local.prop
 
 ```powershell
 cd C:\Users\anwaa\Catch
-.\gradlew.bat :app:assembleDebug
-adb install -r dist\Catch-0.3.1-debug.apk
+.\gradlew.bat :app:assembleDebug :app:assembleRelease
+adb install -r dist\Catch-0.4.0-release.apk
 ```
 
-The APK is copied to `dist\Catch-0.3.1-debug.apk`. It is debug-signed, which is fine for personal sideloading.
+- `dist\Catch-0.4.0-release.apk` is signed with the personal release key.
+- `dist\Catch-0.4.0-debug.apk` is debug-signed and allows cleartext only to the local mock host.
+- First time moving from the old debug APK to release? Export a backup from debug, uninstall `com.anwaa.catchapp`, install release, then restore the backup.
 
 Unit tests and lint:
 
@@ -93,11 +105,12 @@ Unit tests and lint:
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
 
-Current verification: **19 unit tests pass**, Android Lint passes, the APK builds and installs on an Android 36 emulator, and these flows were exercised on-device:
+Current verification: **24 unit tests pass**, Android Lint passes, debug and signed release APKs build, and these flows were exercised on-device:
 
 - v0.1: first-run empty state, example day, Today's three, complete-from-notification, capture note, capture note+task with reminder, notification permission prompt, exact-time reminder firing, shared-text capture through the share target, Tasks, Search, note detail, Settings.
 - v0.2: Room migration 1 → 2 with existing data preserved; AI settings form saving an encrypted key (confirmed stored as Keystore ciphertext, never plaintext); auto-tidy through the local mock (Inbox title + gist updated, note detail shows gist/labels, raw body preserved); conservative auto-task creation (one explicit high-confidence task created; a low-confidence one skipped); and "Break it down into tiny steps" populating the task detail. Transcription is covered by unit tests against a multipart mock; it was not exercised with a real WhatsApp voice note on this emulator.
-- v0.3: Room migration 2 → 3 with existing notes/tasks preserved; **Start for 5 minutes** opened on a task, switched to 2 min, paused/resumed, kept counting while the app was in the background, reached “That’s 2 minutes you gave it.”, and “Mark task done” completed the task; **Today’s three widget** was added through the launcher widget picker, rendered the real focus tasks, one-tap check-off removed a task from the widget and database, and Open returned to Catch; **Waiting on** was enabled on a task with “the pension office”, saved, and appeared under WAITING ON with “the pension office · follow up Tomorrow” and the waiting reminder wording. Not re-tested on-device in 0.3: the waiting task being due today on Today (covered by the same due-date query path as regular tasks), and backup round-trip.
+- v0.3: Room migration 2 → 3 with existing notes/tasks preserved; **Start for 5 minutes** opened on a task, switched to 2 min, paused/resumed, kept counting while the app was in the background, reached “That’s 2 minutes you gave it.”, and “Mark task done” completed the task; **Today’s three widget** was added through the launcher widget picker, rendered the real focus tasks, one-tap check-off removed a task from the widget and database, and Open returned to Catch; **Waiting on** was enabled on a task with “the pension office”, saved, and appeared under WAITING ON with “the pension office · follow up Tomorrow” and the waiting reminder wording.
+- v0.4: Room migration 3 → 4 with existing data preserved; in-app voice note recorded (microphone permission prompt, live timer, stop, attach, save) and shown as a playable audio note; **Keep private** toggled on, hid the assistant error card, and blocked AI retry; on-device OCR ran through WorkManager on a selected photo and filled the note’s OCR text/preview; debug and signed release APKs built; release signature verified with `apksigner`. Keep parser and backup crypto are covered by unit tests. Not exercised end-to-end on the emulator in v0.4: morning brief/evening prompt delivery, calendar glance with real events, encrypted backup file-picker round-trip, and Google Keep import through the document picker.
 
 ### Testing the assistant with the local mock
 
@@ -130,6 +143,9 @@ The mock returns a fixed tidy-up/task result and a fixed transcript, so no real 
 | Note detail with assistant gist and raw text | Search across notes and tasks |
 | ![Settings](docs/screenshots/settings.png) | ![Assistant task steps](docs/screenshots/ai-task.png) |
 | Settings and Smart assistant | Break it down into tiny steps |
+
+| ![Voice recording](docs/screenshots/voice-capture.png) | ![Keep private](docs/screenshots/keep-private.png) |
+| Recording a voice note | Keep private on a voice note |
 
 More assistant screenshots: `docs/screenshots/ai-note.png`.
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anwaa.catchapp.data.NoteEntity
 import com.anwaa.catchapp.data.TaskEntity
+import com.anwaa.catchapp.util.CalendarGlanceEvent
 import com.anwaa.catchapp.ui.CatchViewModel
 import com.anwaa.catchapp.ui.components.CatchCard
 import com.anwaa.catchapp.ui.components.CatchCheck
@@ -94,6 +96,7 @@ fun TodayScreen(
     val state by viewModel.todayState.collectAsStateWithLifecycle()
     val inbox by viewModel.inbox.collectAsStateWithLifecycle()
     val allTasks by viewModel.allTasks.collectAsStateWithLifecycle()
+    val calendarEvents by viewModel.calendarEvents.collectAsStateWithLifecycle()
     val focusPickerState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showFocusPicker by rememberSaveable { mutableStateOf(false) }
     var showStillHere by rememberSaveable { mutableStateOf(false) }
@@ -194,6 +197,15 @@ fun TodayScreen(
                         onComplete = { viewModel.completeTask(it) },
                         onOpenTask = onOpenTask,
                     )
+                }
+            }
+
+            if (calendarEvents.isNotEmpty()) {
+                item(key = "calendar_header") {
+                    SectionHeader(title = "ON YOUR CALENDAR", modifier = Modifier.padding(top = 4.dp))
+                }
+                item(key = "calendar") {
+                    CalendarGlanceCard(events = calendarEvents, is24Hour = is24Hour)
                 }
             }
 
@@ -536,6 +548,44 @@ private fun StillHereCard(
                         if (index < tasks.lastIndex) SoftDivider(Modifier.padding(start = 48.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarGlanceCard(
+    events: List<CalendarGlanceEvent>,
+    is24Hour: Boolean,
+) {
+    CatchCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = Card,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Column {
+            events.forEachIndexed { index, event ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (event.allDay) "All day" else TimeUtils.formatTime(event.start, is24Hour),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Moss,
+                        modifier = Modifier.width(72.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = event.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink,
+                        maxLines = 1,
+                    )
+                }
+                if (index < events.lastIndex) SoftDivider(Modifier.padding(start = 80.dp))
             }
         }
     }

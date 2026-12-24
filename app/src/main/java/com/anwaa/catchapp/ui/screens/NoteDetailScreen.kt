@@ -2,6 +2,7 @@ package com.anwaa.catchapp.ui.screens
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,6 +85,7 @@ import com.anwaa.catchapp.ui.theme.Ink
 import com.anwaa.catchapp.ui.theme.InkSoft
 import com.anwaa.catchapp.ui.theme.LimeSoft
 import com.anwaa.catchapp.ui.theme.Line
+import com.anwaa.catchapp.ui.theme.LineStrong
 import com.anwaa.catchapp.ui.theme.Moss
 import com.anwaa.catchapp.ui.theme.Muted
 import com.anwaa.catchapp.ui.theme.Paper
@@ -97,6 +102,7 @@ fun NoteDetailScreen(
     noteId: Long,
     onBack: () -> Unit,
     onOpenTask: (Long) -> Unit,
+    onSearchLabel: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val is24Hour = DateFormat.is24HourFormat(context)
@@ -195,6 +201,9 @@ fun NoteDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 SourceTag(text = current.source, tone = sourceTone(current.source))
+                if (current.isPrivate) {
+                    SourceTag(text = "Private", tone = TagTone.Paper)
+                }
                 Text(
                     text = noteDateLabel(current.createdAt, is24Hour),
                     style = MaterialTheme.typography.labelSmall,
@@ -261,13 +270,21 @@ fun NoteDetailScreen(
                 )
             }
 
-            when (current.aiStatus) {
-                AiStatus.PENDING, AiStatus.PROCESSING -> {
+            item(key = "private_toggle") {
+                PrivateNoteRow(
+                    isPrivate = current.isPrivate,
+                    onToggle = { checked -> viewModel.setNotePrivate(noteId, checked) },
+                )
+            }
+
+            when {
+                current.isPrivate -> Unit
+                current.aiStatus == AiStatus.PENDING || current.aiStatus == AiStatus.PROCESSING -> {
                     item(key = "ai_working") {
                         AiWorkingCard(hasAudio = attachments.any { it.kind == AttachmentKind.AUDIO })
                     }
                 }
-                AiStatus.FAILED -> {
+                current.aiStatus == AiStatus.FAILED -> {
                     item(key = "ai_failed") {
                         AiFailedCard(
                             message = current.aiError ?: "The assistant couldn't finish this note.",
@@ -275,7 +292,7 @@ fun NoteDetailScreen(
                         )
                     }
                 }
-                AiStatus.DONE -> {
+                current.aiStatus == AiStatus.DONE -> {
                     val gist = current.gist.orEmpty()
                     if (gist.isNotBlank() || labelList.isNotEmpty()) {
                         item(key = "gist_header") {
@@ -290,7 +307,11 @@ fun NoteDetailScreen(
                             )
                         }
                         item(key = "gist_card") {
-                            AiGistCard(gist = gist, labels = labelList)
+                            AiGistCard(
+                                gist = gist,
+                                labels = labelList,
+                                onLabelClick = onSearchLabel,
+                            )
                         }
                     }
                 }
@@ -334,6 +355,30 @@ fun NoteDetailScreen(
                     }
                 }
             }
+
+            val ocr = current.ocrText.orEmpty()
+            if (ocr.isNotBlank() &&
+                !ocr.trim().equals(current.body.trim(), ignoreCase = true) &&
+                !ocr.trim().equals(transcript.trim(), ignoreCase = true)
+            ) {
+                item(key = "ocr_header") {
+                    SectionHeader(title = "TEXT FROM PHOTO", modifier = Modifier.padding(top = 4.dp))
+                }
+                item(key = "ocr") {
+                    CatchCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = PaperDeep.copy(alpha = 0.7f),
+                        borderColor = Line.copy(alpha = 0.7f),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                    ) {
+                        Text(
+                            text = ocr,
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.headlineSmall.lineHeight),
+                            color = InkSoft,
+                        )
+                    }
+                }
+            }
         }
 
         if (attachments.isNotEmpty()) {
@@ -342,7 +387,7 @@ fun NoteDetailScreen(
             }
         }
 
-        if (!editing && current.aiStatus == AiStatus.NONE && aiState.isReady) {
+        if (!editing && current.aiStatus == AiStatus.NONE && aiState.isReady && !current.isPrivate) {
             item(key = "ai_offer") {
                 AiOfferCard(onClick = { viewModel.queueAiProcessing(noteId) })
             }
@@ -460,6 +505,64 @@ fun NoteDetailScreen(
 }
 
 @Composable
+private fun PrivateNoteRow(isPrivate: Boolean, onToggle: (Boolean) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = if (isPrivate) LimeSoft.copy(alpha = 0.55f) else Paper,
+        border = BorderStroke(1.dp, Line),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (isPrivate) Moss else Sage),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = if (isPrivate) White else Moss,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            Spacer(Modifier.size(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Keep this note private",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Ink,
+                )
+                Text(
+                    text = if (isPrivate) {
+                        "The assistant won’t read, transcribe, or tidy it."
+                    } else {
+                        "Blocks the assistant from reading or transcribing it."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
+            Switch(
+                checked = isPrivate,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = White,
+                    checkedTrackColor = Moss,
+                    uncheckedThumbColor = White,
+                    uncheckedTrackColor = LineStrong,
+                    uncheckedBorderColor = LineStrong,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
 private fun AiWorkingCard(hasAudio: Boolean) {
     CatchCard(
         modifier = Modifier.fillMaxWidth(),
@@ -540,7 +643,11 @@ private fun AiFailedCard(message: String, onRetry: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AiGistCard(gist: String, labels: List<String>) {
+private fun AiGistCard(
+    gist: String,
+    labels: List<String>,
+    onLabelClick: ((String) -> Unit)? = null,
+) {
     CatchCard(
         modifier = Modifier.fillMaxWidth(),
         color = Sage.copy(alpha = 0.72f),
@@ -564,7 +671,11 @@ private fun AiGistCard(gist: String, labels: List<String>) {
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     labels.forEach { label ->
-                        SourceTag(text = label, tone = TagTone.Lime)
+                        SourceTag(
+                            text = label,
+                            tone = TagTone.Lime,
+                            onClick = onLabelClick?.let { click -> { click(label) } },
+                        )
                     }
                 }
             }

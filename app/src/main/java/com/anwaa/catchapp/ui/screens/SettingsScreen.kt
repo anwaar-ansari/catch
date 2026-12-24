@@ -74,6 +74,8 @@ import com.anwaa.catchapp.ui.components.PrimaryButton
 import com.anwaa.catchapp.ui.components.QuietHoursRow
 import com.anwaa.catchapp.ui.components.SectionHeader
 import com.anwaa.catchapp.ui.components.SoftIconButton
+import com.anwaa.catchapp.ui.components.SourceTag
+import com.anwaa.catchapp.ui.components.TagTone
 import com.anwaa.catchapp.ui.theme.Card
 import com.anwaa.catchapp.ui.theme.CatchSerif
 import com.anwaa.catchapp.ui.theme.Error
@@ -89,6 +91,7 @@ import com.anwaa.catchapp.ui.theme.PaperDeep
 import com.anwaa.catchapp.ui.theme.Sage
 import com.anwaa.catchapp.ui.theme.Terracotta
 import com.anwaa.catchapp.ui.theme.White
+import com.anwaa.catchapp.util.CalendarGlance
 import com.anwaa.catchapp.util.TimeUtils
 import java.time.LocalDate
 
@@ -104,6 +107,7 @@ fun SettingsScreen(
     val aiState by viewModel.aiSettingsState.collectAsStateWithLifecycle()
     val resumeTick by viewModel.resumeTick.collectAsStateWithLifecycle()
     val notificationsOn = remember(resumeTick) { Notifications.hasPermission(context) }
+    val calendarOn = remember(resumeTick) { CalendarGlance.hasPermission(context) }
     val exactAlarmsOn = remember(resumeTick) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: true
@@ -114,9 +118,17 @@ fun SettingsScreen(
 
     var showQuietStartPicker by rememberSaveable { mutableStateOf(false) }
     var showQuietEndPicker by rememberSaveable { mutableStateOf(false) }
+    var showBriefPicker by rememberSaveable { mutableStateOf(false) }
+    var showEveningPicker by rememberSaveable { mutableStateOf(false) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingImportName by rememberSaveable { mutableStateOf("") }
+    var importPassphrase by rememberSaveable { mutableStateOf("") }
+    var showExportDialog by rememberSaveable { mutableStateOf(false) }
+    var exportPassphrase by rememberSaveable { mutableStateOf("") }
+    var exportPassphraseConfirm by rememberSaveable { mutableStateOf("") }
+    var exportError by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
 
     var aiEnabled by rememberSaveable { mutableStateOf(aiState.enabled) }
     var aiAuto by rememberSaveable { mutableStateOf(aiState.autoProcess) }
@@ -136,7 +148,8 @@ fun SettingsScreen(
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
-        if (uri != null) viewModel.exportBackup(uri)
+        if (uri != null) viewModel.exportBackup(uri, pendingExportPassphrase)
+        pendingExportPassphrase = null
     }
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -144,7 +157,25 @@ fun SettingsScreen(
         if (uri != null) {
             pendingImportUri = uri
             pendingImportName = uri.lastPathSegment?.substringAfterLast('/') ?: "backup"
+            importPassphrase = ""
         }
+    }
+
+    fun launchExport(passphrase: String?) {
+        pendingExportPassphrase = passphrase
+        val name = "catch-backup-${LocalDate.now()}.zip"
+        runCatching { exportLauncher.launch(name) }
+            .onFailure { pendingExportPassphrase = null }
+    }
+    val keepImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.importKeep(uri)
+    }
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.onAppResumed()
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -460,6 +491,131 @@ fun SettingsScreen(
             )
         }
 
+        item(key = "daily_header") { SectionHeader("DAILY RHYTHM", modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "daily_card") {
+            CatchCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Morning brief", style = MaterialTheme.typography.titleMedium, color = Ink)
+                            Text(
+                                text = "A short reminder with Today’s three.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSoft,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.dailyBriefEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked && !notificationsOn) enableNotifications()
+                                viewModel.setDailyBriefEnabled(checked)
+                            },
+                            colors = catchSwitchColors(),
+                        )
+                    }
+                    if (prefs.dailyBriefEnabled) {
+                        QuietHoursRow(
+                            label = "Send at",
+                            time = TimeUtils.formatMinuteOfDay(prefs.dailyBriefMinute, is24Hour),
+                            onClick = { showBriefPicker = true },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    com.anwaa.catchapp.ui.components.SoftDivider(Modifier.padding(vertical = 6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Evening brain dump", style = MaterialTheme.typography.titleMedium, color = Ink)
+                            Text(
+                                text = "One nudge to empty your head before bed.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSoft,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.eveningPromptEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked && !notificationsOn) enableNotifications()
+                                viewModel.setEveningPromptEnabled(checked)
+                            },
+                            colors = catchSwitchColors(),
+                        )
+                    }
+                    if (prefs.eveningPromptEnabled) {
+                        QuietHoursRow(
+                            label = "Send at",
+                            time = TimeUtils.formatMinuteOfDay(prefs.eveningPromptMinute, is24Hour),
+                            onClick = { showEveningPicker = true },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+        item(key = "daily_note") {
+            Text(
+                text = if (notificationsOn) {
+                    "Both are off unless you turn them on. They use the reminders channel above."
+                } else {
+                    "Turn on notifications under Reminders first if you want these to arrive."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
+        item(key = "calendar_header") { SectionHeader("CALENDAR", modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "calendar_card") {
+            CatchCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Show today’s events", style = MaterialTheme.typography.titleMedium, color = Ink)
+                        Text(
+                            text = "Catch reads today’s calendar and adds a small glance to the Today screen. It never adds or edits events.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSoft,
+                        )
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    if (calendarOn) {
+                        SourceTag(text = "On", tone = TagTone.Lime)
+                    } else {
+                        Surface(
+                            onClick = {
+                                runCatching { calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR) }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = Moss,
+                            contentColor = White,
+                        ) {
+                            Text(
+                                text = "Allow",
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = White,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "catch_header") { SectionHeader("WAYS TO CATCH", modifier = Modifier.padding(top = 4.dp)) }
         item(key = "catch_card") {
             CatchCard(
@@ -500,8 +656,10 @@ fun SettingsScreen(
                     PrimaryButton(
                         text = "Export backup",
                         onClick = {
-                            val name = "catch-backup-${LocalDate.now()}.zip"
-                            runCatching { exportLauncher.launch(name) }
+                            exportPassphrase = ""
+                            exportPassphraseConfirm = ""
+                            exportError = null
+                            showExportDialog = true
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -510,6 +668,17 @@ fun SettingsScreen(
                         onClick = {
                             runCatching { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
                         },
+                    )
+                    OutlineButton(
+                        text = "Import from Google Keep (.zip)",
+                        onClick = {
+                            runCatching { keepImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                        },
+                    )
+                    Text(
+                        text = "Keep import reads text from a Google Takeout zip. Photos and drawings aren’t brought over.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
                     )
                     com.anwaa.catchapp.ui.components.SoftDivider()
                     Surface(
@@ -596,6 +765,31 @@ fun SettingsScreen(
         )
     }
 
+    if (showBriefPicker) {
+        QuietTimeDialog(
+            title = "Morning brief time",
+            initialMinute = prefs.dailyBriefMinute,
+            is24Hour = is24Hour,
+            onDismiss = { showBriefPicker = false },
+            onConfirm = {
+                viewModel.setDailyBriefMinute(it)
+                showBriefPicker = false
+            },
+        )
+    }
+    if (showEveningPicker) {
+        QuietTimeDialog(
+            title = "Evening brain dump time",
+            initialMinute = prefs.eveningPromptMinute,
+            is24Hour = is24Hour,
+            onDismiss = { showEveningPicker = false },
+            onConfirm = {
+                viewModel.setEveningPromptMinute(it)
+                showEveningPicker = false
+            },
+        )
+    }
+
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
@@ -632,10 +826,96 @@ fun SettingsScreen(
         )
     }
 
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            containerColor = Paper,
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Text(
+                    text = "Export backup",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Ink,
+                    fontFamily = CatchSerif,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Add a passphrase to encrypt the zip, or export it as a plain zip you can open yourself.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkSoft,
+                    )
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = {
+                            exportPassphrase = it
+                            exportError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Passphrase (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                    OutlinedTextField(
+                        value = exportPassphraseConfirm,
+                        onValueChange = {
+                            exportPassphraseConfirm = it
+                            exportError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Repeat passphrase") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                    if (exportError != null) {
+                        Text(
+                            text = exportError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when {
+                        exportPassphrase.length < 6 -> exportError = "Use at least 6 characters, or choose No encryption."
+                        exportPassphrase != exportPassphraseConfirm -> exportError = "The two passphrases don't match."
+                        else -> {
+                            val pass = exportPassphrase
+                            showExportDialog = false
+                            launchExport(pass)
+                        }
+                    }
+                }) {
+                    Text("Encrypt & export", color = Moss, style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showExportDialog = false
+                    launchExport(null)
+                }) {
+                    Text("No encryption", color = InkSoft, style = MaterialTheme.typography.labelLarge)
+                }
+            },
+        )
+    }
+
     val uriToImport = pendingImportUri
     if (uriToImport != null) {
         AlertDialog(
-            onDismissRequest = { pendingImportUri = null },
+            onDismissRequest = {
+                pendingImportUri = null
+                importPassphrase = ""
+            },
             containerColor = Paper,
             shape = RoundedCornerShape(28.dp),
             title = {
@@ -647,23 +927,41 @@ fun SettingsScreen(
                 )
             },
             text = {
-                Text(
-                    text = "This replaces the notes, tasks, and attachments currently on this phone with the contents of “$pendingImportName”.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = InkSoft,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "This replaces the notes, tasks, and attachments currently on this phone with the contents of “$pendingImportName”.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkSoft,
+                    )
+                    OutlinedTextField(
+                        value = importPassphrase,
+                        onValueChange = { importPassphrase = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Passphrase (only if encrypted)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = catchFieldColors(),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val uri = uriToImport
+                    val pass = importPassphrase.takeIf { it.isNotBlank() }
                     pendingImportUri = null
-                    viewModel.importBackup(uri)
+                    importPassphrase = ""
+                    viewModel.importBackup(uri, pass)
                 }) {
                     Text("Restore", color = Moss, style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImportUri = null }) {
+                TextButton(onClick = {
+                    pendingImportUri = null
+                    importPassphrase = ""
+                }) {
                     Text("Cancel", color = InkSoft, style = MaterialTheme.typography.labelLarge)
                 }
             },

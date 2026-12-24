@@ -155,6 +155,9 @@ fun NoteCard(
                     if (note.archivedAt != null) {
                         SourceTag(text = "Archived", tone = TagTone.Paper)
                     }
+                    if (note.isPrivate) {
+                        SourceTag(text = "Private", tone = TagTone.Paper)
+                    }
                     if (note.aiStatus == com.anwaa.catchapp.data.AiStatus.PENDING ||
                         note.aiStatus == com.anwaa.catchapp.data.AiStatus.PROCESSING
                     ) {
@@ -205,7 +208,7 @@ fun NoteCard(
             )
             val previewText = note.gist?.takeIf { it.isNotBlank() }
                 ?: note.body.takeIf { it.isNotBlank() }
-                ?: note.transcript.orEmpty()
+                ?: note.transcript.orEmpty().ifBlank { note.ocrText.orEmpty() }
             if (previewText.isNotBlank() && !previewText.trim().equals(note.title.trim(), ignoreCase = true)) {
                 Spacer(Modifier.size(7.dp))
                 Text(

@@ -30,7 +30,7 @@ object AttachmentStore {
             val mime = incoming.mimeType
                 ?: resolver.getType(incoming.uri)
                 ?: "application/octet-stream"
-            val displayName = (incoming.displayName ?: queryDisplayName(context, incoming.uri) ?: fallbackNameFor(mime))
+            val displayName = (incoming.displayName ?: incoming.localFile?.name ?: queryDisplayName(context, incoming.uri) ?: fallbackNameFor(mime))
                 .trim()
                 .take(90)
                 .ifBlank { fallbackNameFor(mime) }
@@ -38,7 +38,8 @@ object AttachmentStore {
             val localName = "${UUID.randomUUID()}.${extension}"
             val target = File(dir(context), localName)
             val copied = runCatching {
-                resolver.openInputStream(incoming.uri)?.use { input ->
+                val inputStream = incoming.localFile?.inputStream() ?: resolver.openInputStream(incoming.uri)
+                inputStream?.use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 } ?: return@runCatching false
                 true

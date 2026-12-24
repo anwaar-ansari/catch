@@ -63,6 +63,7 @@ class AiClient(
         text: String,
         transcript: String?,
         source: String,
+        photoText: String? = null,
         now: ZonedDateTime = ZonedDateTime.now(),
     ): AiAnalysis = withContext(Dispatchers.IO) {
         if (!config.isUsable) throw AiException("Add an assistant key in Settings first.")
@@ -84,6 +85,12 @@ class AiClient(
             appendLine("<transcript>")
             appendLine(transcript.orEmpty().trim().ifBlank { "(none)" })
             appendLine("</transcript>")
+            if (!photoText.isNullOrBlank()) {
+                appendLine("Text read from photos (OCR):")
+                appendLine("<photo_text>")
+                appendLine(photoText.trim())
+                appendLine("</photo_text>")
+            }
             appendLine()
             appendLine(ANALYZE_SCHEMA)
         }

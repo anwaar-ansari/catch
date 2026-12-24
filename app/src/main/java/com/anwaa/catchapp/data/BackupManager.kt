@@ -8,15 +8,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @Serializable
 data class BackupFile(
-    val version: Int = 3,
+    val version: Int = 4,
     val exportedAt: Long = System.currentTimeMillis(),
     val notes: List<NoteEntity> = emptyList(),
     val tasks: List<TaskEntity> = emptyList(),
@@ -33,14 +35,15 @@ object BackupManager {
         prettyPrint = true
     }
 
-    suspend fun export(context: Context, db: CatchDatabase, uri: Uri): Int = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, db: CatchDatabase, uri: Uri, passphrase: String? = null): Int = withContext(Dispatchers.IO) {
         val backup = BackupFile(
             notes = db.noteDao().getAll(),
             tasks = db.taskDao().getAll(),
             attachments = db.attachmentDao().getAll(),
         )
         val resolver = context.contentResolver
-        resolver.openOutputStream(uri)?.use { output ->
+        resolver.openOutputStream(uri)?.use { rawOutput ->
+            val output = if (passphrase.isNullOrBlank()) rawOutput else BackupCrypto.wrapForEncryption(rawOutput, passphrase)
             ZipOutputStream(output).use { zip ->
                 zip.putNextEntry(ZipEntry(BACKUP_JSON))
                 zip.write(json.encodeToString(backup).toByteArray(Charsets.UTF_8))
@@ -64,37 +67,45 @@ object BackupManager {
         db: CatchDatabase,
         prefs: CatchPrefs,
         uri: Uri,
+        passphrase: String? = null,
     ): Int = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         var backup: BackupFile? = null
         val files = mutableMapOf<String, ByteArray>()
 
-        resolver.openInputStream(uri)?.use { input ->
-            ZipInputStream(input).use { zip ->
-                var entry: ZipEntry? = zip.nextEntry
-                while (entry != null) {
-                    val name = entry.name
-                    if (!entry.isDirectory) {
-                        if (name == BACKUP_JSON) {
-                            val bytes = readLimited(zip, MAX_JSON_BYTES)
-                                ?: error("The backup description is too large.")
-                            backup = json.decodeFromString<BackupFile>(bytes.toString(Charsets.UTF_8))
-                        } else if (name.startsWith(ATTACHMENT_PREFIX)) {
-                            val safeName = File(name.removePrefix(ATTACHMENT_PREFIX)).name
-                            if (safeName.isNotBlank() && name == ATTACHMENT_PREFIX + safeName) {
-                                files[safeName] = readLimited(zip, 80 * 1024 * 1024)
-                                    ?: error("An attachment in the backup is too large.")
+        resolver.openInputStream(uri)?.use { rawInput ->
+            val buffered = BufferedInputStream(rawInput)
+            val encrypted = BackupCrypto.isEncrypted(buffered)
+            val input = BackupCrypto.wrapForDecryption(buffered, passphrase)
+            try {
+                ZipInputStream(input).use { zip ->
+                    var entry: ZipEntry? = zip.nextEntry
+                    while (entry != null) {
+                        val name = entry.name
+                        if (!entry.isDirectory) {
+                            if (name == BACKUP_JSON) {
+                                val bytes = readLimited(zip, MAX_JSON_BYTES)
+                                    ?: error("The backup description is too large.")
+                                backup = json.decodeFromString<BackupFile>(bytes.toString(Charsets.UTF_8))
+                            } else if (name.startsWith(ATTACHMENT_PREFIX)) {
+                                val safeName = File(name.removePrefix(ATTACHMENT_PREFIX)).name
+                                if (safeName.isNotBlank() && name == ATTACHMENT_PREFIX + safeName) {
+                                    files[safeName] = readLimited(zip, 80 * 1024 * 1024)
+                                        ?: error("An attachment in the backup is too large.")
+                                }
                             }
                         }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
                     }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
                 }
+            } catch (e: IOException) {
+                if (encrypted) throw IllegalStateException("Wrong passphrase, or the backup is damaged.", e) else throw e
             }
         } ?: error("Could not open the backup.")
 
         val parsed = backup ?: error("That file is not a Catch backup.")
-        require(parsed.version in 1..3) { "This backup was made by a newer version of Catch." }
+        require(parsed.version in 1..4) { "This backup was made by a newer version of Catch." }
 
         val validNotes = parsed.notes.map { note ->
             if (note.aiStatus !in setOf(AiStatus.NONE, AiStatus.DONE, AiStatus.FAILED)) {

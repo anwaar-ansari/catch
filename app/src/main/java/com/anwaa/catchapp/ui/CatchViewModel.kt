@@ -20,6 +20,9 @@ import com.anwaa.catchapp.data.Recurrence
 import com.anwaa.catchapp.data.SearchResults
 import com.anwaa.catchapp.data.TaskEntity
 import com.anwaa.catchapp.data.TaskStatus
+import com.anwaa.catchapp.reminders.DailyPromptScheduler
+import com.anwaa.catchapp.util.CalendarGlance
+import com.anwaa.catchapp.util.CalendarGlanceEvent
 import com.anwaa.catchapp.util.QuietHours
 import com.anwaa.catchapp.util.TimeUtils
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -73,6 +76,16 @@ data class PreferencesUiState(
     val quietStartMinute: Int = 22 * 60,
     val quietEndMinute: Int = 7 * 60,
     val lastBackupAt: Long = 0L,
+    val dailyBriefEnabled: Boolean = false,
+    val dailyBriefMinute: Int = 8 * 60,
+    val eveningPromptEnabled: Boolean = false,
+    val eveningPromptMinute: Int = 21 * 60,
+)
+
+data class UiUndoRequest(
+    val message: String,
+    val actionLabel: String = "Undo",
+    val onUndo: () -> Unit,
 )
 
 data class AiSettingsUiState(
@@ -187,8 +200,14 @@ class CatchViewModel(
     private val _resumeTick = MutableStateFlow(0)
     val resumeTick: StateFlow<Int> = _resumeTick.asStateFlow()
 
+    private val _calendarEvents = MutableStateFlow<List<CalendarGlanceEvent>>(emptyList())
+    val calendarEvents: StateFlow<List<CalendarGlanceEvent>> = _calendarEvents.asStateFlow()
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: MutableSharedFlow<String> = _messages
+
+    private val _undoRequests = MutableSharedFlow<UiUndoRequest>(extraBufferCapacity = 4)
+    val undoRequests: MutableSharedFlow<UiUndoRequest> = _undoRequests
 
     fun use24Hour(): Boolean = DateFormat.is24HourFormat(appContext)
 
@@ -211,8 +230,15 @@ class CatchViewModel(
 
     fun onAppResumed() {
         refreshToday()
+        refreshCalendar()
         _prefsState.value = loadPrefs()
         _resumeTick.update { it + 1 }
+    }
+
+    fun refreshCalendar() {
+        viewModelScope.launch {
+            _calendarEvents.value = runCatching { CalendarGlance.todayEvents(appContext) }.getOrDefault(emptyList())
+        }
     }
 
     fun saveCapture(draft: CaptureDraft) {
@@ -368,10 +394,34 @@ class CatchViewModel(
     fun completeTask(taskId: Long) {
         viewModelScope.launch {
             runCatching { repository.completeTask(taskId) }
-                .onSuccess {
-                    _messages.tryEmit("Done. It's off your list.")
+                .onSuccess { undo ->
+                    if (undo != null) {
+                        _undoRequests.tryEmit(
+                            UiUndoRequest(message = "Done. It's off your list.") {
+                                viewModelScope.launch {
+                                    runCatching { repository.undoCompleteTask(undo) }
+                                    refreshToday()
+                                    _messages.tryEmit("Back on your list.")
+                                }
+                            }
+                        )
+                    }
                     refreshToday()
                 }
+        }
+    }
+
+    fun postponeTask(taskId: Long, toWeekend: Boolean) {
+        _taskEditor.value = null
+        viewModelScope.launch {
+            runCatching {
+                if (toWeekend) repository.postponeToWeekend(taskId) else repository.postponeNotToday(taskId)
+            }.onSuccess {
+                _messages.tryEmit(if (toWeekend) "Moved to the weekend." else "Moved to tomorrow.")
+                refreshToday()
+            }.onFailure {
+                _messages.tryEmit("Couldn't move that task. Try again.")
+            }
         }
     }
 
@@ -410,7 +460,15 @@ class CatchViewModel(
         viewModelScope.launch {
             runCatching { repository.archiveNote(noteId) }
                 .onSuccess {
-                    _messages.tryEmit("Archived. It's still searchable.")
+                    _undoRequests.tryEmit(
+                        UiUndoRequest(message = "Archived. It's still searchable.") {
+                            viewModelScope.launch {
+                                runCatching { repository.unarchiveNote(noteId) }
+                                refreshToday()
+                                _messages.tryEmit("Back in your inbox.")
+                            }
+                        }
+                    )
                     refreshToday()
                 }
         }
@@ -467,9 +525,22 @@ class CatchViewModel(
         }
     }
 
-    fun exportBackup(uri: Uri) {
+    fun importKeep(uri: Uri) {
         viewModelScope.launch {
-            runCatching { repository.exportBackup(uri) }
+            runCatching { repository.importKeep(uri) }
+                .onSuccess { count ->
+                    _messages.tryEmit("Imported $count notes from Google Keep.")
+                    refreshToday()
+                }
+                .onFailure { error ->
+                    _messages.tryEmit(error.message ?: "Couldn't import that Google Keep file.")
+                }
+        }
+    }
+
+    fun exportBackup(uri: Uri, passphrase: String? = null) {
+        viewModelScope.launch {
+            runCatching { repository.exportBackup(uri, passphrase) }
                 .onSuccess { count ->
                     _messages.tryEmit("Backup saved · $count notes")
                     _prefsState.value = loadPrefs()
@@ -478,16 +549,16 @@ class CatchViewModel(
         }
     }
 
-    fun importBackup(uri: Uri) {
+    fun importBackup(uri: Uri, passphrase: String? = null) {
         viewModelScope.launch {
-            runCatching { repository.importBackup(uri) }
+            runCatching { repository.importBackup(uri, passphrase) }
                 .onSuccess { count ->
                     _messages.tryEmit("Backup restored · $count notes")
                     refreshToday()
                     _prefsState.value = loadPrefs()
                 }
                 .onFailure {
-                    _messages.tryEmit("That backup couldn't be restored.")
+                    _messages.tryEmit(it.message ?: "That backup couldn't be restored.")
                 }
         }
     }
@@ -508,6 +579,30 @@ class CatchViewModel(
         prefs.quietEndMinute = minuteOfDay
         _prefsState.value = loadPrefs()
         viewModelScope.launch { repository.reapplyQuietHours() }
+    }
+
+    fun setDailyBriefEnabled(enabled: Boolean) {
+        prefs.dailyBriefEnabled = enabled
+        _prefsState.value = loadPrefs()
+        DailyPromptScheduler.rescheduleAll(appContext, prefs)
+    }
+
+    fun setDailyBriefMinute(minuteOfDay: Int) {
+        prefs.dailyBriefMinute = minuteOfDay
+        _prefsState.value = loadPrefs()
+        DailyPromptScheduler.rescheduleAll(appContext, prefs)
+    }
+
+    fun setEveningPromptEnabled(enabled: Boolean) {
+        prefs.eveningPromptEnabled = enabled
+        _prefsState.value = loadPrefs()
+        DailyPromptScheduler.rescheduleAll(appContext, prefs)
+    }
+
+    fun setEveningPromptMinute(minuteOfDay: Int) {
+        prefs.eveningPromptMinute = minuteOfDay
+        _prefsState.value = loadPrefs()
+        DailyPromptScheduler.rescheduleAll(appContext, prefs)
     }
 
     fun saveAiSettings(
@@ -550,8 +645,24 @@ class CatchViewModel(
         _messages.tryEmit("Key removed. Notes and reminders work as before.")
     }
 
+    fun setNotePrivate(noteId: Long, isPrivate: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.setNotePrivate(noteId, isPrivate) }
+                .onSuccess {
+                    _messages.tryEmit(if (isPrivate) "Kept private. The assistant won’t read or transcribe it." else "Private is off. You can use the assistant on this note again.")
+                    refreshToday()
+                }
+                .onFailure { _messages.tryEmit("Couldn't change that. Try again.") }
+        }
+    }
+
     fun queueAiProcessing(noteId: Long) {
         viewModelScope.launch {
+            val note = repository.getNote(noteId)
+            if (note?.isPrivate == true) {
+                _messages.tryEmit("This note is private. Turn off Keep private first.")
+                return@launch
+            }
             if (repository.queueAiProcessing(noteId)) {
                 _messages.tryEmit("Assistant is reading this note…")
                 refreshToday()
@@ -591,6 +702,10 @@ class CatchViewModel(
         quietStartMinute = prefs.quietStartMinute,
         quietEndMinute = prefs.quietEndMinute,
         lastBackupAt = prefs.lastBackupAt,
+        dailyBriefEnabled = prefs.dailyBriefEnabled,
+        dailyBriefMinute = prefs.dailyBriefMinute,
+        eveningPromptEnabled = prefs.eveningPromptEnabled,
+        eveningPromptMinute = prefs.eveningPromptMinute,
     )
 
     private fun loadAiSettings(): AiSettingsUiState {

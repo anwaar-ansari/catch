@@ -7,3 +7,6 @@ local.properties
 .kotlin/
 dist/
 *.keystore
+*.jks
+keystore/
+keystore.properties
